@@ -313,4 +313,150 @@ std::vector<std::vector<int>> Circuit::groupesParalleles() const
     return groupes;
 }
 
+// ── Gestes d'édition ─────────────────────────────────────────────────────
+
+namespace {
+
+// p est-il sur le segment [a, b], extrémités exclues ?
+bool dansLeSegment(Pt p, Pt a, Pt b)
+{
+    if (p == a || p == b) return false;
+    const int dx = b.x - a.x, dy = b.y - a.y, ex = p.x - a.x, ey = p.y - a.y;
+    if (ex * dy - ey * dx != 0) return false;
+    const int t = ex * dx + ey * dy;
+    return t > 0 && t < dx * dx + dy * dy;
+}
+
+bool auMilieuDUnFil(const Circuit& c, Pt p, int sauf = -1)
+{
+    for (int k = 0; k < (int)c.elems.size(); ++k)
+        if (k != sauf && c.elems[k].kind == Kind::Fil && dansLeSegment(p, c.elems[k].a, c.elems[k].b)) return true;
+    return false;
+}
+
+// Une extrémité est-elle branchée au milieu de ce fil ? (hors dipôle `sauf`)
+bool porteUneJonction(const Circuit& c, const Elem& fil, int sauf)
+{
+    for (int k = 0; k < (int)c.elems.size(); ++k)
+        if (k != sauf && (dansLeSegment(c.elems[k].a, fil.a, fil.b) || dansLeSegment(c.elems[k].b, fil.a, fil.b)))
+            return true;
+    return false;
+}
+
+std::vector<int> branchesEn(const Circuit& c, Pt p, int sauf1, int sauf2 = -1)
+{
+    std::vector<int> v;
+    for (int k = 0; k < (int)c.elems.size(); ++k)
+        if (k != sauf1 && k != sauf2 && (c.elems[k].a == p || c.elems[k].b == p)) v.push_back(k);
+    return v;
+}
+
+void tendreFil(Circuit& c, Pt a, Pt b)
+{
+    if (a == b) return;
+    Elem f;
+    f.kind = Kind::Fil;
+    const Pt coude = coudeDuFil(a, b);
+    if (coude != b) { f.a = a; f.b = coude; f.nom.clear(); c.ajouter(f); a = coude; }
+    f.a = a; f.b = b; f.nom.clear();
+    c.ajouter(f);
+}
+
+// La borne du dipôle `index` passe de `avant` à `apres` : ses fils suivent.
+void suivre(Circuit& c, int index, Pt avant, Pt apres)
+{
+    const std::vector<int> v = branchesEn(c, avant, index);
+    const bool surUnFil = auMilieuDUnFil(c, avant, index);
+    if (v.empty() && !surUnFil) return;                       // borne en l'air
+
+    // Plusieurs branches ici : elles ne bougent pas, un fil comble l'écart.
+    if (v.size() != 1 || surUnFil || c.elems[v[0]].kind != Kind::Fil ||
+        porteUneJonction(c, c.elems[v[0]], index)) {
+        tendreFil(c, avant, apres);
+        return;
+    }
+
+    Elem& fil = c.elems[v[0]];
+    const bool parA = (fil.a == avant);
+    const Pt loin = parA ? fil.b : fil.a;
+    auto fixer = [parA](Elem& f, Pt proche, Pt autre) { (parA ? f.a : f.b) = proche; (parA ? f.b : f.a) = autre; };
+
+    if (apres.x == loin.x || apres.y == loin.y) { fixer(fil, apres, loin); return; }
+
+    const bool vertical = (avant.x == loin.x);
+    // Au coude suivant, un seul fil perpendiculaire : on fait coulisser le
+    // coude, le montage garde sa forme rectangulaire.
+    const std::vector<int> w = branchesEn(c, loin, v[0], index);
+    const bool moiAussi = (c.elems[index].a == loin || c.elems[index].b == loin);
+    if (w.size() == 1 && !moiAussi && c.elems[w[0]].kind == Kind::Fil && !auMilieuDUnFil(c, loin, index) &&
+        !porteUneJonction(c, c.elems[w[0]], index)) {
+        Elem& suite = c.elems[w[0]];
+        const Pt bout = (suite.a == loin) ? suite.b : suite.a;
+        if (vertical ? (bout.y == loin.y) : (bout.x == loin.x)) {
+            const Pt coude = vertical ? Pt{apres.x, loin.y} : Pt{loin.x, apres.y};
+            (suite.a == loin ? suite.a : suite.b) = coude;
+            fixer(fil, apres, coude);
+            return;
+        }
+    }
+    // Sinon le fil garde sa direction, et un second rejoint la borne.
+    const Pt coude = vertical ? Pt{loin.x, apres.y} : Pt{apres.x, loin.y};
+    fixer(fil, coude, loin);
+    tendreFil(c, coude, apres);
+}
+
+} // namespace
+
+int deplacer(Circuit& c, int index, int dx, int dy)
+{
+    if (index < 0 || index >= (int)c.elems.size() || (dx == 0 && dy == 0)) return index;
+    const Pt a = c.elems[index].a, b = c.elems[index].b;
+    const Pt a2{a.x + dx, a.y + dy}, b2{b.x + dx, b.y + dy};
+    c.elems[index].a = a2;
+    c.elems[index].b = b2;
+    suivre(c, index, a, a2);
+    suivre(c, index, b, b2);
+    // Les fils réduits à un point ont fini leur travail.
+    for (int k = (int)c.elems.size() - 1; k >= 0; --k) {
+        const Elem& e = c.elems[k];
+        if (k == index || e.kind != Kind::Fil || e.a != e.b) continue;
+        c.elems.erase(c.elems.begin() + k);
+        if (k < index) --index;
+    }
+    c.construireNetlist();
+    return index;
+}
+
+int poser(Circuit& c, const Elem& e)
+{
+    if (e.kind != Kind::Fil) {
+        for (int k = 0; k < (int)c.elems.size(); ++k) {
+            const Elem fil = c.elems[k];
+            if (fil.kind != Kind::Fil) continue;
+            auto dessus = [&](Pt p) { return p == fil.a || p == fil.b || dansLeSegment(p, fil.a, fil.b); };
+            if (!dessus(e.a) || !dessus(e.b)) continue;
+            bool gene = false;      // une branche part du morceau à retirer
+            for (const Elem& autre : c.elems)
+                if (dansLeSegment(autre.a, e.a, e.b) || dansLeSegment(autre.b, e.a, e.b)) gene = true;
+            if (gene) continue;
+            auto d2 = [&](Pt p) { return (p.x - fil.a.x) * (p.x - fil.a.x) + (p.y - fil.a.y) * (p.y - fil.a.y); };
+            const Pt pres = d2(e.a) < d2(e.b) ? e.a : e.b, loin = d2(e.a) < d2(e.b) ? e.b : e.a;
+            c.supprimer(k);
+            tendreFil(c, fil.a, pres);
+            tendreFil(c, loin, fil.b);
+            break;
+        }
+    }
+    return c.ajouter(e);
+}
+
+std::vector<Pt> extremitesLibres(const Circuit& c)
+{
+    std::vector<Pt> v;
+    for (int k = 0; k < (int)c.elems.size(); ++k)
+        for (Pt p : {c.elems[k].a, c.elems[k].b})
+            if (branchesEn(c, p, k).empty() && !auMilieuDUnFil(c, p)) v.push_back(p);
+    return v;
+}
+
 } // namespace croc

@@ -1,4 +1,4 @@
-// Panels.cpp — Palette, Propriétés, Mesures, Lois, Journal, Bibliothèque.
+// Panels.cpp — Propriétés, Mesures, Lois, Journal, Bibliothèque.
 //
 // Le panneau Lois est le cœur pédagogique : il ne se contente pas d'afficher
 // des nombres, il énonce la loi du programme et montre qu'elle est vérifiée
@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
+#include <cstdio>
+#include <string>
 #include <vector>
 
 namespace croc {
@@ -17,33 +19,6 @@ namespace {
 const ImVec4 kVert  = ImVec4(0.09f, 0.45f, 0.32f, 1.0f);
 const ImVec4 kRouge = ImVec4(0.72f, 0.19f, 0.12f, 1.0f);
 const ImVec4 kGris  = ImVec4(0.45f, 0.48f, 0.52f, 1.0f);
-
-struct EntreePalette {
-    Outil outil;
-    const char* etiquette;
-    int niveau;          // 6 = 6e … 3 = 3e : première classe où le dipôle sert
-};
-
-// Familles, comme la barre de Crocodile Clips, mais réduites à ce que le
-// programme du collège utilise (§ 6.1 : catégories et filtre par niveau).
-struct Famille {
-    const char* nom;
-    std::vector<EntreePalette> entrees;
-};
-
-const std::vector<Famille>& familles()
-{
-    static const std::vector<Famille> f = {
-        {"Générateurs",           {{Outil::Pile, "Pile", 6}, {Outil::Prise, "Prise 230 V", 3}}},
-        {"Commande",              {{Outil::Interrupteur, "Interrupteur", 6}}},
-        {"Récepteurs",            {{Outil::Lampe, "Lampe", 6}, {Outil::Moteur, "Moteur", 5},
-                                   {Outil::Del, "DEL", 5}, {Outil::Resistance, "Résistance", 4}}},
-        {"Sécurité et matériaux", {{Outil::Materiau, "Matériau test", 6}, {Outil::Fusible, "Fusible", 6}}},
-        {"Appareils de mesure",   {{Outil::Voltmetre, "Voltmètre", 4}, {Outil::Amperemetre, "Ampèremètre", 4},
-                                   {Outil::Multimetre, "Multimètre", 4}}},
-    };
-    return f;
-}
 
 bool proche(double a, double b, double tolerance)
 {
@@ -76,122 +51,24 @@ void ligne(const char* format, ...)
 
 } // namespace
 
-// ── Palette ──────────────────────────────────────────────────────────────
-
-namespace {
-
-// Bouton d'outil, surligné quand il est actif. Rend vrai si on l'a choisi.
-bool boutonOutil(App& app, Outil outil, const char* etiquette, ImVec2 taille)
-{
-    const bool actif = (app.outil == outil);
-    if (actif) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-    const bool clic = ImGui::Button(etiquette, taille);
-    if (actif) ImGui::PopStyleColor();
-    if (clic) app.outil = outil;
-    return clic;
-}
-
-void bulle(const char* titre, const char* texte)
-{
-    if (!ImGui::IsItemHovered()) return;
-    ImGui::BeginTooltip();
-    ImGui::TextUnformatted(titre);
-    ImGui::Separator();
-    ImGui::PushTextWrapPos(320.0f);
-    ImGui::TextUnformatted(texte);
-    ImGui::PopTextWrapPos();
-    ImGui::EndTooltip();
-}
-
-} // namespace
-
-void panneauPalette(App& app)
-{
-    ImGui::Begin("Palette");
-
-    // En mode simple : boutons hauts (faciles à viser, y compris au doigt),
-    // et pas de Multimètre — son panneau n'est visible qu'en mode complet,
-    // le voltmètre et l'ampèremètre simplifiés suffisent (§ 6.3).
-    const float hauteurBouton = app.reglages.modeSimple ? ImGui::GetFontSize() * 2.1f : 0.0f;
-
-    // ── Les trois outils de la fiche : sélectionner, relier, effacer ─────
-    const float tiers = (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemSpacing.x) / 3.0f;
-    boutonOutil(app, Outil::Selection, "Sélection", ImVec2(tiers, hauteurBouton));
-    bulle("Sélection", "Clique un dipôle pour le régler, glisse-le pour le déplacer. "
-                       "Tire depuis l'extrémité d'un dipôle pour poser un fil.");
-    ImGui::SameLine();
-    boutonOutil(app, Outil::Fil, "Fil", ImVec2(tiers, hauteurBouton));
-    bulle("Fil", aideKind(Kind::Fil));
-    ImGui::SameLine();
-    boutonOutil(app, Outil::Gomme, "Gomme", ImVec2(tiers, hauteurBouton));
-    bulle("Gomme", "Efface le dipôle ou le fil que tu touches. Garde le bouton enfoncé pour en effacer plusieurs.");
-
-    // ── Filtre par niveau ────────────────────────────────────────────────
-    ImGui::Spacing();
-    ImGui::TextDisabled("Niveau de la classe :");
-    const struct { const char* libelle; int niveau; } niveaux[] = {
-        {"6e", 6}, {"5e", 5}, {"4e", 4}, {"3e", 3}, {"Tout", 0}};
-    for (const auto& n : niveaux) {
-        if (&n != niveaux) ImGui::SameLine();
-        const bool actif = (app.reglages.niveau == n.niveau);
-        if (actif) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        if (ImGui::SmallButton(n.libelle)) app.reglages.niveau = n.niveau;
-        if (actif) ImGui::PopStyleColor();
-    }
-    ImGui::Separator();
-
-    // ── Familles de dipôles ──────────────────────────────────────────────
-    for (const Famille& famille : familles()) {
-        std::vector<const EntreePalette*> visibles;
-        for (const EntreePalette& e : famille.entrees) {
-            if (app.reglages.modeSimple && e.outil == Outil::Multimetre) continue;
-            // Un élève de 4e voit aussi ce qui a servi en 6e et en 5e.
-            if (app.reglages.niveau != 0 && e.niveau < app.reglages.niveau) continue;
-            visibles.push_back(&e);
-        }
-        if (visibles.empty()) continue;
-
-        if (!ImGui::CollapsingHeader(famille.nom, ImGuiTreeNodeFlags_DefaultOpen)) continue;
-        for (const EntreePalette* e : visibles) {
-            boutonOutil(app, e->outil, e->etiquette, ImVec2(-1, hauteurBouton));
-            if (ImGui::IsItemHovered()) {
-                ImGui::BeginTooltip();
-                ImGui::Text("%s  (dès la %de)", nomKind(kindDeLOutil(e->outil)), e->niveau);
-                ImGui::Separator();
-                ImGui::PushTextWrapPos(320.0f);
-                ImGui::TextUnformatted(aideKind(kindDeLOutil(e->outil)));
-                ImGui::PopTextWrapPos();
-                ImGui::EndTooltip();
-            }
-        }
-    }
-
-    ImGui::Separator();
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("Choisis un dipôle, puis trace-le sur le schéma en glissant.");
-    ImGui::TextDisabled("Tirer depuis l'extrémité d'un dipôle : un fil.");
-    ImGui::TextDisabled("Clic sur un interrupteur : l'ouvrir ou le fermer.");
-    ImGui::TextDisabled("R : tourner le dipôle choisi. Suppr ou Gomme : l'effacer.");
-    ImGui::TextDisabled("Molette : zoom. Glisser dans le vide : déplacer la vue.");
-    ImGui::PopTextWrapPos();
-    ImGui::End();
-}
-
 // ── Propriétés ───────────────────────────────────────────────────────────
 
-void panneauProprietes(App& app)
+// Réglages du dipôle choisi : dans le panneau Propriétés, et dans la fenêtre
+// qui s'ouvre quand on clique une valeur du schéma.
+void contenuProprietes(App& app)
 {
-    ImGui::Begin("Propriétés");
-
     if (app.selection < 0 || app.selection >= (int)app.circuit.elems.size()) {
         ImGui::TextDisabled("Aucun dipôle sélectionné.");
         ImGui::Spacing();
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("Choisis l'outil Sélection puis clique sur un dipôle du schéma pour régler sa valeur.");
+        ImGui::TextDisabled("Clique sur un dipôle du schéma pour régler sa valeur.");
         ImGui::PopTextWrapPos();
-        ImGui::End();
         return;
     }
+
+    // Tout un glissement de curseur ne compte que pour une annulation.
+    static bool dejaMemorise = false;
+    const Circuit avant = app.circuit;
 
     Elem& e = app.circuit.elems[app.selection];
     ImGui::Text("%s  —  %s", e.nom.c_str(), nomKind(e.kind));
@@ -242,6 +119,11 @@ void panneauProprietes(App& app)
         if (ImGui::SliderFloat("Tension nominale (V)", &un, 1.0f, 230.0f, "%.1f V", ImGuiSliderFlags_Logarithmic)) { e.valeur = un; change = true; }
         if (ImGui::SliderFloat("Puissance nominale (W)", &pn, 0.05f, 100.0f, "%.2f W", ImGuiSliderFlags_Logarithmic)) { e.valeur2 = pn; change = true; }
         ImGui::TextDisabled("Résistance nominale : %s", fmtResistance(e.valeur * e.valeur / std::max(1e-6, e.valeur2)).c_str());
+        if (const double eclat = eclatLampe(e); eclat > 0.0) {
+            if (eclat < 0.9)       ligne("Sous-tension : elle brille faiblement.");
+            else if (eclat <= 1.1) ImGui::TextColored(kVert, "Tension adaptée : elle brille normalement.");
+            else                   ImGui::TextColored(kRouge, "Surtension : elle brille trop, elle risque de griller.");
+        }
         if (e.grillee) {
             ImGui::TextColored(kRouge, "Lampe grillée.");
             ImGui::SameLine();
@@ -340,18 +222,26 @@ void panneauProprietes(App& app)
     // Au doigt, ni touche R ni clic droit : les deux gestes ont leur bouton.
     if (ImGui::Button("Tourner")) {
         app.tournerSelection();
-        ImGui::End();
         return;
     }
     ImGui::SameLine();
     if (ImGui::Button("Supprimer ce dipôle")) {
-        app.memoriser();
-        app.circuit.supprimer(app.selection);
-        app.selection = -1;
-        change = true;
+        app.supprimerSelection();
+        return;
     }
 
-    if (change) app.recalculer();
+    if (change) {
+        if (!dejaMemorise) app.memoriser(avant);
+        dejaMemorise = true;
+        app.recalculer();
+    }
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) dejaMemorise = false;
+}
+
+void panneauProprietes(App& app)
+{
+    ImGui::Begin("Propriétés");
+    contenuProprietes(app);
     ImGui::End();
 }
 
@@ -582,34 +472,59 @@ void panneauJournal(App& app)
 void panneauBibliotheque(App& app)
 {
     ImGui::Begin("Bibliothèque");
-    ImGui::TextDisabled("Montages du cours, prêts à ouvrir.");
+    // La classe choisie ici est celle du menu Options : elle filtre aussi les
+    // composants de la barre.
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Classe :");
+    const struct { const char* libelle; int niveau; } niveaux[] = {
+        {"6e", 6}, {"5e", 5}, {"4e", 4}, {"3e", 3}, {"Toutes", 0}};
+    for (const auto& n : niveaux) {
+        ImGui::SameLine();
+        const bool actif = (app.reglages.niveau == n.niveau);
+        if (actif) ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(150, 185, 235, 255));
+        if (ImGui::Button(n.libelle)) app.reglages.niveau = n.niveau;
+        if (actif) ImGui::PopStyleColor();
+    }
     ImGui::Separator();
 
+    static const Exemple* ouvert = nullptr;
+    ImGui::BeginChild("montages");
     for (const Exemple& ex : exemples()) {
+        const std::string classe = std::to_string(app.reglages.niveau) + "e";
+        if (app.reglages.niveau != 0 && std::string(ex.chapitre).find(classe) == std::string::npos) continue;
         ImGui::PushID(ex.titre);
-        if (ImGui::Button("Ouvrir")) {
+        // Toute la ligne ouvre le montage. Ctrl+Z ramène le précédent.
+        if (ImGui::Selectable("##ouvrir", ouvert == &ex, 0, ImVec2(0, ImGui::GetTextLineHeight() * 1.3f))) {
+            ouvert = &ex;
             app.memoriser();
             app.circuit.vider();
             ex.construire(app.circuit);
             app.circuit.construireNetlist();
             app.selection = -1;
             app.outil = Outil::Selection;
+            app.lacher();
+            app.fichierCourant.clear();
             app.ajusterVue = true;
             app.note(std::string("Montage ouvert : ") + ex.titre + " (" + ex.chapitre + ").");
             if (ex.attendu && ex.attendu[0]) app.note(std::string("Attendu : ") + ex.attendu);
             app.recalculer();
         }
-        ImGui::SameLine();
-        ImGui::Text("%s", ex.titre);
-        ImGui::TextDisabled("    %s", ex.chapitre);
-        if (ex.attendu && ex.attendu[0]) {
+        ImGui::SameLine(6.0f);
+        ImGui::TextUnformatted(ex.titre);
+        const std::string court = std::string(ex.chapitre).substr(0, std::string(ex.chapitre).find(" —"));
+        const float x = ImGui::GetWindowWidth() - ImGui::CalcTextSize(court.c_str()).x - ImGui::GetStyle().ScrollbarSize - 8.0f;
+        if (x > ImGui::CalcTextSize(ex.titre).x + 20.0f) {
+            ImGui::SameLine(x);
+            ImGui::TextDisabled("%s", court.c_str());
+        }
+        if (ouvert == &ex && ex.attendu && ex.attendu[0]) {
             ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextDisabled("    %s", ex.attendu);
+            ImGui::TextDisabled("%s", ex.attendu);
             ImGui::PopTextWrapPos();
         }
-        ImGui::Separator();
         ImGui::PopID();
     }
+    ImGui::EndChild();
     ImGui::End();
 }
 

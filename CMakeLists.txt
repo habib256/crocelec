@@ -31,6 +31,7 @@ set(CROCELEC_SOURCES
     src/Solver.cpp
     src/Schematic.cpp
     src/Panels.cpp
+    src/Barre.cpp
     src/Instruments.cpp
     src/Exemples.cpp
     src/Format.cpp
@@ -40,6 +41,24 @@ set(CROCELEC_SOURCES
 add_executable(crocelec ${CROCELEC_SOURCES} ${IMGUI_SOURCES})
 target_include_directories(crocelec PRIVATE ${IMGUI_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
+if(EMSCRIPTEN)
+# ─── Version web (./build_wasm.sh, § 8.1 du cahier des charges) ───────────
+target_sources(crocelec PRIVATE src/Web.cpp)
+target_compile_definitions(crocelec PRIVATE IMGUI_IMPL_OPENGL_ES2 IMGUI_DISABLE_FILE_FUNCTIONS)
+target_link_options(crocelec PRIVATE
+    -sUSE_GLFW=3
+    -sMIN_WEBGL_VERSION=1 -sMAX_WEBGL_VERSION=1
+    -sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=128MB -sALLOW_MEMORY_GROWTH=1
+    -sASSERTIONS=0 -sFILESYSTEM=0 -sENVIRONMENT=web
+    # Emscripten 6 ne descend pas sous Chrome 85, or Android 4.4 s'arrête à 81 :
+    # Closure réécrit le JavaScript trop récent (??=, ||=), et l'échange
+    # d'entiers 64 bits (BigInt) avec JavaScript, absent de Chrome 81, est coupé.
+    -sMIN_CHROME_VERSION=85 -sWASM_BIGINT=0
+    --closure=1 --closure-args=--language_out=ECMASCRIPT_2018
+    -sEXPORTED_FUNCTIONS=_main,_malloc,_free
+    -sEXPORTED_RUNTIME_METHODS=stringToNewUTF8
+)
+else()
 # ─── GLFW + OpenGL ────────────────────────────────────────────────────────
 find_package(OpenGL REQUIRED)
 target_link_libraries(crocelec PRIVATE OpenGL::GL)
@@ -58,6 +77,8 @@ endif()
 if(APPLE)
     target_link_libraries(crocelec PRIVATE "-framework Cocoa" "-framework IOKit" "-framework CoreVideo")
 endif()
+
+endif() # EMSCRIPTEN
 
 if(MSVC)
     target_compile_options(crocelec PRIVATE /W3 /utf-8)

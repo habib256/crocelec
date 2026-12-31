@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="icon" href="data:,">
+<title>CrocElec — simulateur de circuits électriques</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #ededeb; font-family: sans-serif; }
+  /* GLFW écrit la taille du canevas en pixels avec !important. Seules les
+     bornes min et max passent devant : le canevas suit ainsi la fenêtre. */
+  #canvas { display: block; min-width: 100%; max-width: 100%; min-height: 100%; max-height: 100%;
+            outline: none; touch-action: none; }
+  #message { position: absolute; top: 40%; left: 10%; right: 10%; text-align: center; font-size: 20px; color: #333; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1"></canvas>
+<div id="message">Chargement de CrocElec…</div>
+<script>
+// Écrit en JavaScript ancien exprès : cette partie doit s'exécuter même là où
+// le reste ne le peut pas, pour expliquer pourquoi.
+var message = document.getElementById('message');
+var canevas = document.getElementById('canvas');
+var demarre = false;
+function echec(raison) {
+  canevas.style.display = 'none';
+  message.style.display = 'block';
+  message.innerHTML = '';
+  message.appendChild(document.createTextNode(raison + ' '));
+  var lien = document.createElement('a');
+  lien.href = 'https://github.com/habib256/crocelec';
+  lien.appendChild(document.createTextNode('Voir la version de bureau.'));
+  message.appendChild(lien);
+}
+function webglPresent() {
+  try {
+    var essai = document.createElement('canvas');
+    return !!(essai.getContext('webgl') || essai.getContext('experimental-webgl'));
+  } catch (e) { return false; }
+}
+window.onerror = function () {
+  if (!demarre) echec('CrocElec n’a pas pu démarrer : ce navigateur est peut-être trop ancien.');
+};
+// Au doigt : la couche GLFW d'Emscripten annonce l'appui sans dire où, et le
+// clic tomberait à l'endroit touché la fois d'avant. On lui donne d'abord la
+// position ; en phase de capture sur la fenêtre, donc avant qu'elle ne réagisse.
+window.addEventListener('touchstart', function (e) {
+  if (e.target !== canevas || e.touches.length !== 1) return;
+  var t = e.touches[0];
+  canevas.dispatchEvent(new MouseEvent('mousemove', { clientX: t.clientX, clientY: t.clientY, bubbles: true }));
+}, true);
+// Deux doigts : zoom et déplacement de la vue.
+var doigts = null;
+function deuxDoigts(e) {
+  var a = e.touches[0], b = e.touches[1];
+  return { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2,
+           d: Math.max(10, Math.sqrt(Math.pow(a.clientX - b.clientX, 2) + Math.pow(a.clientY - b.clientY, 2))) };
+}
+window.addEventListener('touchstart', function (e) {
+  if (e.touches.length === 2 && demarre) { doigts = deuxDoigts(e); Module._croc_pincement(1, doigts.x, doigts.y, 0, 0); }
+}, true);
+window.addEventListener('touchmove', function (e) {
+  if (!doigts || e.touches.length !== 2) return;
+  var n = deuxDoigts(e);
+  Module._croc_pincement(n.d / doigts.d, doigts.x, doigts.y, n.x - doigts.x, n.y - doigts.y);
+  doigts = n;
+}, true);
+window.addEventListener('touchend', function (e) { if (e.touches.length < 2) doigts = null; }, true);
+canevas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+canevas.addEventListener('webglcontextlost', function () {
+  echec('L’affichage a été interrompu par l’appareil. Recharge la page.');
+});
+// F1, Ctrl+S, Ctrl+O et Ctrl+R sont des raccourcis de CrocElec ; sans cela le
+// navigateur enregistrerait la page, ou la rechargerait en perdant le montage.
+window.addEventListener('keydown', function (e) {
+  var k = (e.key || '').toLowerCase();
+  if (e.key === 'F1') e.preventDefault();
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (k === 's' || k === 'o' || k === 'r' || k === 'y')) e.preventDefault();
+}, true);
+var Module = {
+  canvas: canevas,
+  onRuntimeInitialized: function () { demarre = true; message.style.display = 'none'; },
+  onAbort: function () { echec('CrocElec s’est arrêté. Recharge la page.'); }
+};
+if (typeof WebAssembly !== 'object') echec('Ce navigateur ne connaît pas WebAssembly.');
+else if (!webglPresent()) echec('Ce navigateur ne permet pas l’affichage WebGL.');
+else {
+  var script = document.createElement('script');
+  script.src = 'crocelec.js';
+  script.onerror = function () { echec('Le téléchargement de CrocElec a échoué. Vérifie la connexion.'); };
+  document.body.appendChild(script);
+}
+</script>
+</body>
+</html>

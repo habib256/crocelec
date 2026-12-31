@@ -499,9 +499,106 @@ int main()
             if (!identique) { ++echecs; std::printf(" ECHEC montage rouvert different de l'original\n"); }
             else std::printf("  ok   %-58s %10s\n", "Montage .croc enregistre puis rouvert a l'identique", "identique");
         }
+        Circuit relu;
+        verifieVrai("Montage relu depuis son texte (version web)",
+                    depuisTexte(relu, versTexte(avant), erreur) && versTexte(relu) == versTexte(avant), true);
+        verifieVrai("Un fichier qui n'est pas un montage est refuse",
+                    depuisTexte(relu, "bonjour", erreur), false);
+        verifieVrai("Le refus laisse le montage intact", versTexte(relu) == versTexte(avant), true);
         resoudre(apres);
         verifie("Montage rouvert : U aux bornes de L1", std::fabs(premier(apres, Kind::Lampe)->u),
                 1.80, 0.01, "V");
+    }
+
+    // ── Lampe : l'éclat suit la tension reçue, jusqu'à griller ───────────
+    {
+        std::printf("\nLampe 6 V sous une tension croissante\n");
+        double precedent = 0.0;
+        for (double tension : {1.5, 3.0, 4.5, 6.0, 7.5, 9.0, 12.0}) {
+            Circuit c;
+            exemples()[0].construire(c);
+            for (Elem& e : c.elems) if (e.kind == Kind::Pile) e.valeur = tension;
+            resoudre(c);
+            const Elem& l = *premier(c, Kind::Lampe);
+            const std::string sous = " sous " + std::to_string((int)tension) + " V et plus";
+            verifieVrai("Lampe 6 V" + sous + " : grillee", l.grillee, tension > 8.4);
+            if (l.grillee) {
+                verifie("Lampe grillee : eclat", eclatLampe(l), 0.0, 1e-9, "");
+            } else {
+                verifie("Lampe" + sous + " : eclat", eclatLampe(l), tension / 6.0, 0.01, "");
+                verifieVrai("Lampe" + sous + " : plus brillante qu'avant", eclatLampe(l) > precedent, true);
+                precedent = eclatLampe(l);
+            }
+        }
+        for (const Exemple& ex : exemples()) {
+            Circuit c;
+            ex.construire(c);
+            resoudre(c);
+            bool intactes = true;
+            for (const Elem& e : c.elems) if (e.kind == Kind::Lampe && e.grillee) intactes = false;
+            verifieVrai(std::string("Lampes intactes a l'ouverture : ") + ex.titre, intactes, true);
+        }
+    }
+
+    // ── Gestes de l'élève : déplacer, insérer, oublier une borne ─────────
+    {
+        std::printf("\nGestes d'edition\n");
+        auto indice = [](const Circuit& c, Kind k) {
+            for (int i = 0; i < (int)c.elems.size(); ++i) if (c.elems[i].kind == k) return i;
+            return -1;
+        };
+        auto droits = [](const Circuit& c) {
+            for (const Elem& e : c.elems) if (e.a.x != e.b.x && e.a.y != e.b.y) return false;
+            return true;
+        };
+        // Chaque dipôle de chaque montage, poussé d'une case dans les quatre
+        // directions : sa tension et son intensité ne doivent pas changer.
+        int essais = 0, casses = 0, obliques = 0;
+        for (const Exemple& ex : exemples()) {
+            Circuit ref;
+            ex.construire(ref);
+            for (int k = 0; k < (int)ref.elems.size(); ++k) {
+                if (ref.elems[k].kind == Kind::Fil) continue;
+                for (Pt d : {Pt{1, 0}, Pt{-1, 0}, Pt{0, 1}, Pt{0, -1}}) {
+                    Circuit avant = ref, apres = ref;
+                    const int n = deplacer(apres, k, d.x, d.y);
+                    resoudre(avant);
+                    resoudre(apres);
+                    ++essais;
+                    const Elem &x = avant.elems[k], &y = apres.elems[n];
+                    if (x.nom != y.nom || std::fabs(x.u - y.u) > 0.02 * std::max(1.0, std::fabs(x.u)) ||
+                        std::fabs(x.i - y.i) > 0.02 * std::max(1e-3, std::fabs(x.i))) {
+                        ++casses;
+                        std::printf("       %s, %s (%d,%d) : %.3f V -> %.3f V\n", ex.titre, x.nom.c_str(), d.x, d.y, x.u, y.u);
+                    }
+                    if (!droits(apres)) ++obliques;
+                }
+            }
+        }
+        std::printf("       %d deplacements essayes\n", essais);
+        verifie("Deplacer d'une case : montages casses", casses, 0, 0.1, "");
+        verifie("Deplacer d'une case : fils obliques", obliques, 0, 0.1, "");
+
+        Circuit c;
+        exemples()[0].construire(c);
+        const std::size_t avant = c.elems.size();
+        int l = indice(c, Kind::Lampe);
+        l = deplacer(c, l, 3, 0);
+        l = deplacer(c, l, -3, 0);
+        verifie("Aller-retour d'un dipole : pas de fil en trop", (double)c.elems.size(), (double)avant, 0.1, "");
+
+        // Une seconde lampe lâchée sur le fil du bas : en série, pas court-circuitée.
+        Circuit s;
+        s.ajouter(faire(Kind::Pile, {0, 4}, {0, 0}, 4.5, 0.0));
+        s.ajouter(faire(Kind::Lampe, {0, 0}, {10, 0}, 6.0, 0.6));
+        s.ajouter(faire(Kind::Fil, {10, 0}, {10, 4}));
+        s.ajouter(faire(Kind::Fil, {10, 4}, {0, 4}));
+        const int m = poser(s, faire(Kind::Lampe, {3, 4}, {7, 4}, 6.0, 0.6));
+        resoudre(s);
+        verifie("Lampe lachee sur un fil : inseree en serie", std::fabs(s.elems[m].u), 2.25, 0.01, "V");
+        verifie("Circuit complet : aucune extremite libre", (double)extremitesLibres(s).size(), 0, 0.1, "");
+        s.ajouter(faire(Kind::Lampe, {20, 0}, {24, 0}, 6.0, 0.6));
+        verifie("Lampe posee a part : deux extremites libres", (double)extremitesLibres(s).size(), 2, 0.1, "");
     }
 
     std::printf("\n%d verifications, %d echec(s)\n", total, echecs);

@@ -43,7 +43,12 @@ constexpr double kRShunt        = 0.01;  // shunt derrière la borne 10 A
 constexpr double kRShuntMilli   = 0.1;   // shunt du calibre mA, sur la borne V/Ω
 constexpr double kIFusible      = 10.0;  // fusible de la borne 10 A
 constexpr double kIFusibleMilli = 0.5;   // fusible du calibre mA
+constexpr double kSurtensionLampe = 1.4; // une lampe grille au-delà de 1,4 fois sa tension nominale
 } // namespace modele
+
+// Éclat d'une lampe : tension reçue / tension nominale. 0 = éteinte ou
+// grillée, 1 = éclat normal, moins = sous-tension, plus = surtension.
+double eclatLampe(const Elem& e);
 
 // Résistance d'une lampe à la puissance dissipée donnée. Sortie du modèle :
 // à froid elle vaut le quart de sa résistance nominale, ce qui reproduit

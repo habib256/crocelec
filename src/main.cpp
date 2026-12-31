@@ -1,7 +1,7 @@
 // main.cpp — fenêtre, boucle principale et DockSpace.
 //
 // Dear ImGui branche docking : les panneaux de CrocElec forment une
-// disposition persistante (Schéma, Palette, Propriétés, Mesures, Lois,
+// disposition persistante (Schéma, Propriétés, Mesures, Lois,
 // Journal, Bibliothèque) au lieu d'une pile de fenêtres flottantes.
 //
 // Le multi-viewport de la branche docking est volontairement laissé OFF :
@@ -10,6 +10,12 @@
 #include "App.h"
 #include "Format.h"
 #include "Serialize.h"
+
+#ifdef __EMSCRIPTEN__
+#include "PoliceWeb.h"
+#include "Web.h"
+#include <emscripten.h>
+#endif
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -23,6 +29,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <string>
 
 namespace {
@@ -37,6 +44,14 @@ void erreurGlfw(int code, const char* description)
 // mieux vaut un mot lisible qu'un carré vide au tableau.
 bool chargerPolice(ImGuiIO& io)
 {
+#ifdef __EMSCRIPTEN__
+    // Pas de police système dans un navigateur : on embarque la nôtre.
+    if (!io.Fonts->AddFontFromMemoryCompressedTTF(policeWeb_compressed_data,
+                                                  policeWeb_compressed_size, 17.0f))
+        return false;
+    croc::kOhm = "\xCE\xA9"; // Ω en UTF-8
+    return true;
+#else
     const char* candidats[] = {
         "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
         "/System/Library/Fonts/Supplemental/Arial.ttf",
@@ -57,13 +72,30 @@ bool chargerPolice(ImGuiIO& io)
         }
     }
     return false;
+#endif
 }
 
-// Deux dispositions : le schéma au centre dans les deux cas.
-// Mode simple (élève) : Palette et Propriétés à gauche, Mesures et Lois en
-// onglets à droite, Bibliothèque en bas — cinq panneaux, rien de plus.
-// Mode complet (professeur) : s'y ajoutent Multimètre, Relevés, Graphique,
-// Énergie et Journal.
+// Écrit le montage sur le disque, ou le fait télécharger sur le web.
+void sauver(croc::App& app, const std::string& chemin)
+{
+#ifdef __EMSCRIPTEN__
+    croc::web::telecharger(chemin, croc::versTexte(app.circuit), "application/octet-stream");
+    app.fichierCourant = chemin;
+    app.note("Montage téléchargé : " + chemin);
+#else
+    std::string erreur;
+    if (croc::enregistrer(app.circuit, chemin, erreur)) {
+        app.fichierCourant = chemin;
+        app.note("Montage enregistré dans " + chemin);
+    } else {
+        app.note("Échec de l'enregistrement : " + erreur);
+    }
+#endif
+}
+
+// Le plan de travail occupe toute la largeur, sans onglet ; les panneaux du
+// cours se partagent le volet du bas, à la place de l'oscillogramme de
+// Crocodile Clips. On remonte ou on descend la barre horizontale à volonté.
 void construireDisposition(ImGuiID dockspace, bool simple)
 {
     ImGui::DockBuilderRemoveNode(dockspace);
@@ -71,34 +103,62 @@ void construireDisposition(ImGuiID dockspace, bool simple)
     ImGui::DockBuilderSetNodeSize(dockspace, ImGui::GetMainViewport()->WorkSize);
 
     ImGuiID centre = dockspace;
-    const ImGuiID gauche = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Left, simple ? 0.19f : 0.17f, nullptr, &centre);
-    const ImGuiID droite = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Right, simple ? 0.26f : 0.28f, nullptr, &centre);
-    const ImGuiID bas    = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, simple ? 0.22f : 0.25f, nullptr, &centre);
-    ImGuiID gaucheBas    = 0;
-    const ImGuiID gaucheHaut = ImGui::DockBuilderSplitNode(gauche, ImGuiDir_Up, 0.55f, nullptr, &gaucheBas);
+    const ImGuiID bas = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, simple ? 0.30f : 0.38f, nullptr, &centre);
+    ImGuiID basDroite = 0;
+    const ImGuiID basGauche = ImGui::DockBuilderSplitNode(bas, ImGuiDir_Left, 0.5f, nullptr, &basDroite);
 
-    ImGui::DockBuilderDockWindow("Palette", gaucheHaut);
-    ImGui::DockBuilderDockWindow("Propriétés", gaucheBas);
     ImGui::DockBuilderDockWindow("Schéma", centre);
-    ImGui::DockBuilderDockWindow("Bibliothèque", bas);
-
-    if (simple) {
-        // Mesures et Lois partagent le même emplacement : un seul onglet
-        // visible à la fois, Lois devant (c'est lui que le cours utilise).
-        ImGui::DockBuilderDockWindow("Mesures", droite);
-        ImGui::DockBuilderDockWindow("Lois", droite);
-    } else {
-        ImGuiID droiteBas = 0;
-        const ImGuiID droiteHaut = ImGui::DockBuilderSplitNode(droite, ImGuiDir_Up, 0.5f, nullptr, &droiteBas);
-        ImGui::DockBuilderDockWindow("Multimètre", gaucheBas);
-        ImGui::DockBuilderDockWindow("Mesures", droiteHaut);
-        ImGui::DockBuilderDockWindow("Relevés", droiteHaut);
-        ImGui::DockBuilderDockWindow("Lois", droiteBas);
-        ImGui::DockBuilderDockWindow("Graphique", droiteBas);
-        ImGui::DockBuilderDockWindow("Énergie", droiteBas);
-        ImGui::DockBuilderDockWindow("Journal", bas);
-    }
+    if (ImGuiDockNode* n = ImGui::DockBuilderGetNode(centre))
+        n->SetLocalFlags(n->LocalFlags | ImGuiDockNodeFlags_NoTabBar);
+    for (const char* nom : {"Bibliothèque", "Propriétés", "Multimètre", "Relevés", "Journal"})
+        ImGui::DockBuilderDockWindow(nom, basGauche);
+    for (const char* nom : {"Lois", "Mesures", "Graphique", "Énergie"})
+        ImGui::DockBuilderDockWindow(nom, basDroite);
     ImGui::DockBuilderFinish(dockspace);
+}
+
+// Les panneaux du menu Fenêtre.
+struct Panneau {
+    const char* nom;
+    void (*dessine)(croc::App&);
+    bool simple;       // existe aussi en mode simple
+    bool visible;
+};
+
+Panneau panneaux[] = {
+    {"Bibliothèque", croc::panneauBibliotheque, true,  true},
+    {"Propriétés",   croc::panneauProprietes,   true,  false},   // un clic sur la valeur suffit
+    {"Lois",         croc::panneauLois,         true,  true},
+    {"Mesures",      croc::panneauMesures,      true,  true},
+    {"Multimètre",   croc::panneauMultimetre,   false, true},
+    {"Relevés",      croc::panneauReleves,      false, true},
+    {"Graphique",    croc::panneauGraphique,    false, true},
+    {"Énergie",      croc::panneauEnergie,      false, true},
+    {"Journal",      croc::panneauJournal,      false, true},
+};
+
+void contenuAide()
+{
+    const char* lignes[][2] = {
+        {"Poser un composant", "Clique sa famille dans la barre, puis glisse-le sur le plan de travail."},
+        {"Relier",             "Clique l'extrémité d'un composant : le fil se déroule. Clique l'autre extrémité."},
+        {"Effacer",            "Clique le crocodile, puis ce que tu veux effacer. Échap pour le reposer."},
+        {"Changer une valeur", "Clique la valeur écrite à côté du composant."},
+        {"Interrupteur",       "Clique le bouton dessiné sous l'interrupteur."},
+        {"Insérer",            "Lâche un composant sur un fil : il se branche en série."},
+        {"Déplacer",           "Glisse un composant : ses fils le suivent."},
+        {"Mesurer",            "Laisse le pointeur sur un composant : une bulle verte donne U et I."},
+        {"Réparer",            "Clique avec le crocodile un composant grillé : il propose de le remplacer."},
+        {"Tourner",            "Touche R. Clic droit ou appui long sur un composant : toutes les actions."},
+        {"Se déplacer",        "Molette ou deux doigts pour zoomer, glisser dans le vide pour déplacer la vue."},
+    };
+    if (ImGui::BeginTable("aide", 2, ImGuiTableFlags_SizingFixedFit)) {
+        for (const auto& l : lignes) {
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(l[0]);
+            ImGui::TableNextColumn(); ImGui::TextDisabled("%s", l[1]);
+        }
+        ImGui::EndTable();
+    }
 }
 
 // Le mode simple agrandit tout le texte : lisible pour un élève au fond de
@@ -111,20 +171,37 @@ void appliquerEchelleDuMode(bool simple)
 void styleCrocElec(ImGuiStyle& style)
 {
     ImGui::StyleColorsLight(&style);           // thème clair : lisible au vidéoprojecteur
-    style.WindowRounding    = 4.0f;
-    style.FrameRounding     = 3.0f;
-    style.GrabRounding      = 3.0f;
+    style.WindowRounding    = 0.0f;             // l'aspect Windows classique de l'original
+    style.FrameRounding     = 0.0f;
+    style.GrabRounding      = 0.0f;
+    style.TabRounding       = 0.0f;
+    style.FrameBorderSize   = 1.0f;
     style.WindowPadding     = ImVec2(10, 10);
     style.FramePadding      = ImVec2(8, 5);
     style.ItemSpacing       = ImVec2(8, 7);
-    style.ScrollbarSize     = 14.0f;
+    style.ScrollbarSize     = 16.0f;
     style.WindowTitleAlign  = ImVec2(0.02f, 0.5f);
-    style.Colors[ImGuiCol_WindowBg]      = ImVec4(0.97f, 0.97f, 0.96f, 1.00f);
-    style.Colors[ImGuiCol_TitleBgActive] = ImVec4(0.83f, 0.86f, 0.90f, 1.00f);
-    style.Colors[ImGuiCol_Header]        = ImVec4(0.78f, 0.84f, 0.92f, 1.00f);
-    style.Colors[ImGuiCol_Button]        = ImVec4(0.88f, 0.90f, 0.93f, 1.00f);
-    style.Colors[ImGuiCol_ButtonHovered] = ImVec4(0.78f, 0.85f, 0.94f, 1.00f);
-    style.Colors[ImGuiCol_ButtonActive]  = ImVec4(0.60f, 0.74f, 0.90f, 1.00f);
+    const ImVec4 beige(0.925f, 0.914f, 0.847f, 1.0f), beigeFonce(0.85f, 0.835f, 0.76f, 1.0f);
+    const ImVec4 bleu(0.19f, 0.42f, 0.77f, 0.35f), bleuFort(0.19f, 0.42f, 0.77f, 0.55f);
+    style.Colors[ImGuiCol_WindowBg]           = ImVec4(1, 1, 1, 1);
+    style.Colors[ImGuiCol_MenuBarBg]          = beige;
+    style.Colors[ImGuiCol_PopupBg]            = ImVec4(1, 1, 1, 1);
+    style.Colors[ImGuiCol_TitleBg]            = beige;
+    style.Colors[ImGuiCol_TitleBgActive]      = beige;
+    style.Colors[ImGuiCol_Tab]                = beigeFonce;
+    style.Colors[ImGuiCol_TabDimmed]          = beigeFonce;
+    style.Colors[ImGuiCol_TabSelected]        = ImVec4(1, 1, 1, 1);
+    style.Colors[ImGuiCol_TabDimmedSelected]  = ImVec4(1, 1, 1, 1);
+    style.Colors[ImGuiCol_TabHovered]         = ImVec4(1.0f, 0.97f, 0.85f, 1.0f);
+    style.Colors[ImGuiCol_Border]             = ImVec4(0.60f, 0.59f, 0.54f, 1.0f);
+    style.Colors[ImGuiCol_Separator]          = ImVec4(0.67f, 0.66f, 0.60f, 1.0f);
+    style.Colors[ImGuiCol_ScrollbarBg]        = beige;
+    style.Colors[ImGuiCol_Button]             = beige;
+    style.Colors[ImGuiCol_ButtonHovered]      = ImVec4(0.97f, 0.96f, 0.91f, 1.0f);
+    style.Colors[ImGuiCol_ButtonActive]       = beigeFonce;
+    style.Colors[ImGuiCol_Header]             = bleu;
+    style.Colors[ImGuiCol_HeaderHovered]      = bleu;
+    style.Colors[ImGuiCol_HeaderActive]       = bleuFort;
 }
 
 } // namespace
@@ -134,7 +211,13 @@ int main(int, char**)
     glfwSetErrorCallback(erreurGlfw);
     if (!glfwInit()) return 1;
 
-#if defined(__APPLE__)
+#if defined(__EMSCRIPTEN__)
+    // WebGL 1 (OpenGL ES 2) : le plancher des tablettes du collège (§ 8.1).
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+    glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE); // net sur écran haute densité
+    const char* glsl_version = "#version 100";
+#elif defined(__APPLE__)
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
@@ -158,9 +241,13 @@ int main(int, char**)
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     io.ConfigDpiScaleFonts = true;
-    io.IniFilename = "crocelec-v4.ini";  // la disposition survit à la fermeture
+#ifdef __EMSCRIPTEN__
+    io.IniFilename = nullptr;        // pas de disque : disposition d'origine à chaque visite
+#else
+    io.IniFilename = "crocelec-v5.ini";  // la disposition survit à la fermeture
                                      // (suffixe de version : une disposition enregistrée
                                      //  avant l'ajout d'un panneau le laisserait flotter)
+#endif
 
     styleCrocElec(ImGui::GetStyle());
     ImGui::GetStyle().ScaleAllSizes(echelle);
@@ -169,25 +256,34 @@ int main(int, char**)
     chargerPolice(io);
 
     ImGui_ImplGlfw_InitForOpenGL(fenetre, true);
+#ifdef __EMSCRIPTEN__
+    ImGui_ImplGlfw_InstallEmscriptenCallbacks(fenetre, "#canvas"); // suit la taille de la page
+#endif
     ImGui_ImplOpenGL3_Init(glsl_version);
 
     croc::App app;
     croc::exemples()[0].construire(app.circuit);
-    app.note("Bienvenue. Choisis un montage dans la Bibliothèque, ou construis le tien avec la Palette.");
+    app.note("Bienvenue. Choisis un montage dans la Bibliothèque, ou glisse des composants depuis la barre.");
     app.recalculer();
     appliquerEchelleDuMode(app.reglages.modeSimple);
 
     bool dispositionFaite = false;
     bool afficherApropos = false;
+    bool afficherAide = false;
     bool demandeOuvrir = false;
     bool demandeEnregistrer = false;
     // Pas de sélecteur de fichiers natif : une seule zone de saisie, qui se
-    // comporte pareil sur les trois plateformes et dans la future version web.
+    // comporte pareil sur les trois plateformes. Le web a le sien (Web.h).
     static char chemin[512] = "montage.croc";
 
-    while (!glfwWindowShouldClose(fenetre)) {
+    // Une image de l'interface. Sur le bureau on la répète ; dans un
+    // navigateur c'est lui qui l'appelle, une page n'ayant pas le droit de
+    // boucler sans rendre la main.
+    std::function<void()> image = [&]() {
         glfwPollEvents();
-        if (glfwGetWindowAttrib(fenetre, GLFW_ICONIFIED)) { glfwWaitEventsTimeout(0.1); continue; }
+#ifndef __EMSCRIPTEN__
+        if (glfwGetWindowAttrib(fenetre, GLFW_ICONIFIED)) { glfwWaitEventsTimeout(0.1); return; }
+#endif
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
@@ -205,106 +301,196 @@ int main(int, char**)
         }
 
         if (ImGui::BeginMainMenuBar()) {
+            // Menus de la version française de Crocodile Clips : Fichier,
+            // Edition, Affichage, Mesure, Options, Fenêtre, ?.
+            croc::Reglages& r = app.reglages;
+            const bool choisi = app.selection >= 0;
             if (ImGui::BeginMenu("Fichier")) {
-                if (ImGui::MenuItem("Nouveau montage", "Ctrl+N")) {
-                    app.memoriser();
-                    app.circuit.vider();
-                    app.selection = -1;
-                    app.note("Nouveau montage.");
-                    app.recalculer();
-                }
-                if (ImGui::MenuItem("Ouvrir un montage...", "Ctrl+O")) demandeOuvrir = true;
-                if (ImGui::MenuItem("Enregistrer", "Ctrl+S", false, !app.fichierCourant.empty())) {
-                    std::string erreur;
-                    if (croc::enregistrer(app.circuit, app.fichierCourant, erreur))
-                        app.note("Montage enregistré dans " + app.fichierCourant);
-                    else
-                        app.note("Échec de l'enregistrement : " + erreur);
+                if (ImGui::MenuItem("Nouveau")) app.nouveau();
+                if (ImGui::MenuItem("Ouvrir...", "Ctrl+O")) demandeOuvrir = true;
+                ImGui::Separator();
+                if (ImGui::MenuItem("Enregistrer", "Ctrl+S")) {
+                    if (app.fichierCourant.empty()) demandeEnregistrer = true;
+                    else sauver(app, app.fichierCourant);
                 }
                 if (ImGui::MenuItem("Enregistrer sous...")) demandeEnregistrer = true;
+#ifndef __EMSCRIPTEN__
                 ImGui::Separator();
                 if (ImGui::MenuItem("Quitter")) glfwSetWindowShouldClose(fenetre, 1);
+#endif
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Édition")) {
-                if (ImGui::MenuItem("Annuler", "Ctrl+Z")) app.annuler();
-                if (!app.reglages.modeSimple) {
-                    ImGui::Separator();
-                    if (ImGui::MenuItem("Relever les mesures du dipôle choisi", "Ctrl+R")) app.relever();
-                    if (ImGui::MenuItem("Effacer le tableau de relevés")) app.releves.clear();
-                }
+                if (ImGui::MenuItem("Annuler", "Ctrl+Z", false, !app.historique.empty())) app.annuler();
+                if (ImGui::MenuItem("Refaire", "Ctrl+Y", false, !app.refaits.empty())) app.refaire();
+                ImGui::Separator();
+                if (ImGui::MenuItem("Couper", "Ctrl+X", false, choisi)) { app.copier(); app.supprimerSelection(); }
+                if (ImGui::MenuItem("Copier", "Ctrl+C", false, choisi)) app.copier();
+                if (ImGui::MenuItem("Coller", "Ctrl+V", false, !app.pressePapier.empty())) app.coller();
+                if (ImGui::MenuItem("Supprimer", "Suppr", false, choisi)) app.supprimerSelection();
+                ImGui::Separator();
+                if (ImGui::MenuItem("Tourner", "R", false, choisi)) app.tournerSelection();
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Affichage")) {
-                // En mode simple, ces réglages restent ceux de la barre du
-                // Schéma : le menu ne garde que les deux actions utiles.
-                if (!app.reglages.modeSimple) {
-                    ImGui::MenuItem("Valeurs sur les dipôles", nullptr, &app.reglages.afficherValeurs);
-                    ImGui::MenuItem("Noms des dipôles", nullptr, &app.reglages.afficherNoms);
-                    ImGui::MenuItem("Pastilles sur les nœuds", nullptr, &app.reglages.afficherNoeuds);
-                    ImGui::MenuItem("Animer le courant", nullptr, &app.reglages.animerCourant);
-                    ImGui::MenuItem("Sens de déplacement des électrons", nullptr, &app.reglages.sensElectrons);
-                    ImGui::Separator();
-                }
+                ImGui::MenuItem("Sens du courant", nullptr, &r.animerCourant);
+                if (!r.modeSimple)
+                    ImGui::MenuItem("Déplacement des électrons", nullptr, &r.sensElectrons, r.animerCourant);
+                ImGui::MenuItem("Bulles d'information", nullptr, &r.bulles);
+                ImGui::MenuItem("U et I sur les composants", nullptr, &r.afficherValeurs);
+                ImGui::MenuItem("Noms des composants", nullptr, &r.afficherNoms);
+                ImGui::MenuItem("Pastilles sur les nœuds", nullptr, &r.afficherNoeuds);
+                ImGui::MenuItem("Quadrillage", nullptr, &r.afficherGrille);
+                ImGui::Separator();
+                if (ImGui::MenuItem("Zoom avant")) app.facteurZoom = 1.25f;
+                if (ImGui::MenuItem("Zoom arrière")) app.facteurZoom = 0.8f;
                 if (ImGui::MenuItem("Ajuster la vue sur le montage")) app.ajusterVue = true;
-                if (ImGui::MenuItem("Réinitialiser la disposition"))
-                    construireDisposition(dockspace, app.reglages.modeSimple);
                 ImGui::EndMenu();
             }
-            if (ImGui::BeginMenu("Mode")) {
-                if (ImGui::MenuItem("Simple (élève)", nullptr, app.reglages.modeSimple) &&
-                    !app.reglages.modeSimple) {
-                    app.reglages.modeSimple = true;
-                    if (app.outil == croc::Outil::Multimetre) app.outil = croc::Outil::Selection;
+            if (ImGui::BeginMenu("Mesure")) {
+                if (ImGui::MenuItem("Voltmètre")) app.prendre(croc::Kind::Voltmetre, true);
+                if (ImGui::MenuItem("Ampèremètre")) app.prendre(croc::Kind::Amperemetre, false);
+                if (!r.modeSimple) {
+                    if (ImGui::MenuItem("Multimètre")) app.prendre(croc::Kind::Multimetre, true);
+                    ImGui::Separator();
+                    if (ImGui::MenuItem("Relever les mesures", "Ctrl+R", false, choisi)) app.relever();
+                    if (ImGui::MenuItem("Effacer les relevés", nullptr, false, !app.releves.empty())) app.releves.clear();
+                }
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("Options")) {
+                ImGui::MenuItem("Pause", nullptr, &app.pause);
+                ImGui::MenuItem("Conseils à l'élève", nullptr, &r.conseils);
+                ImGui::Separator();
+                if (ImGui::MenuItem("Mode simple (élève)", nullptr, r.modeSimple) && !r.modeSimple) {
+                    r.modeSimple = true;
+                    if (app.enMain == croc::Kind::Multimetre) app.lacher();
                     appliquerEchelleDuMode(true);
                     construireDisposition(dockspace, true);
                 }
-                if (ImGui::MenuItem("Complet (professeur)", nullptr, !app.reglages.modeSimple) &&
-                    app.reglages.modeSimple) {
-                    app.reglages.modeSimple = false;
+                if (ImGui::MenuItem("Mode complet (professeur)", nullptr, !r.modeSimple) && r.modeSimple) {
+                    r.modeSimple = false;
                     appliquerEchelleDuMode(false);
                     construireDisposition(dockspace, false);
                 }
                 ImGui::Separator();
-                ImGui::TextDisabled("Le mode complet ajoute le multimètre,\nles relevés, le graphique, l'énergie\net le journal.");
+                if (ImGui::BeginMenu("Niveau de la classe")) {
+                    const struct { const char* libelle; int niveau; } niveaux[] = {
+                        {"6e", 6}, {"5e", 5}, {"4e", 4}, {"3e", 3}, {"Tous les composants", 0}};
+                    for (const auto& n : niveaux)
+                        if (ImGui::MenuItem(n.libelle, nullptr, r.niveau == n.niveau)) r.niveau = n.niveau;
+                    ImGui::EndMenu();
+                }
                 ImGui::EndMenu();
             }
-            if (ImGui::BeginMenu("Aide")) {
-                if (ImGui::MenuItem("À propos")) afficherApropos = true;
+            if (ImGui::BeginMenu("Fenêtre")) {
+                for (Panneau& p : panneaux)
+                    if (p.simple || !r.modeSimple) ImGui::MenuItem(p.nom, nullptr, &p.visible);
+                ImGui::Separator();
+                if (ImGui::MenuItem("Plan de travail seul"))
+                    for (Panneau& p : panneaux) p.visible = false;
+                if (ImGui::MenuItem("Disposition d'origine")) {
+                    for (Panneau& p : panneaux) p.visible = p.dessine != croc::panneauProprietes;
+                    construireDisposition(dockspace, r.modeSimple);
+                }
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("?")) {
+                if (ImGui::MenuItem("Sommaire de l'aide", "F1")) afficherAide = true;
+                ImGui::Separator();
+                if (ImGui::MenuItem("À propos de CrocElec")) afficherApropos = true;
                 ImGui::EndMenu();
             }
             ImGui::EndMainMenuBar();
         }
 
+        croc::barreOutils(app);
+        croc::barreEtat(app);
         croc::panneauSchema(app);
-        croc::panneauPalette(app);
-        croc::panneauProprietes(app);
-        croc::panneauMesures(app);
-        croc::panneauLois(app);
-        croc::panneauBibliotheque(app);
-        if (!app.reglages.modeSimple) {
-            croc::panneauMultimetre(app);
-            croc::panneauReleves(app);
-            croc::panneauGraphique(app);
-            croc::panneauEnergie(app);
-            croc::panneauJournal(app);
-        }
+        for (Panneau& p : panneaux)
+            if (p.visible && (p.simple || !app.reglages.modeSimple)) p.dessine(app);
+
+        // « CrocElec - [montage.croc] », comme la barre de titre de l'original.
+        static std::string titre;
+        const std::string voulu = "CrocElec - [" + (app.fichierCourant.empty() ? "Montage1" : app.fichierCourant) + "]";
+        if (voulu != titre) { titre = voulu; glfwSetWindowTitle(fenetre, titre.c_str()); }
 
         {
             const ImGuiIO& clavier = ImGui::GetIO();
+            if (ImGui::IsKeyPressed(ImGuiKey_F1)) afficherAide = true;
             if (clavier.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O)) demandeOuvrir = true;
             if (clavier.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_R) && !app.reglages.modeSimple) app.relever();
             if (clavier.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) {
                 if (app.fichierCourant.empty()) demandeEnregistrer = true;
-                else {
-                    std::string erreur;
-                    app.note(croc::enregistrer(app.circuit, app.fichierCourant, erreur)
-                                 ? "Montage enregistré dans " + app.fichierCourant
-                                 : "Échec de l'enregistrement : " + erreur);
-                }
+                else sauver(app, app.fichierCourant);
             }
         }
 
+#ifdef __EMSCRIPTEN__
+        if (demandeOuvrir) { croc::web::demanderFichier(); demandeOuvrir = false; }
+        // La saisie du navigateur : la seule qui ouvre le clavier d'une tablette.
+        if (demandeEnregistrer) {
+            demandeEnregistrer = false;
+            std::string nom = croc::web::demanderNom(app.fichierCourant.empty() ? "montage.croc" : app.fichierCourant);
+            if (!nom.empty()) {
+                if (nom.size() < 5 || nom.compare(nom.size() - 5, 5, ".croc") != 0) nom += ".croc";
+                sauver(app, nom);
+            }
+        }
+        {
+            croc::web::Pince p;
+            if (croc::web::pincement(p)) {
+                app.pincement = true;
+                app.pinceFacteur = p.facteur;
+                app.pinceCentre = ImVec2(p.x, p.y);
+                app.pinceDecalage = ImVec2(p.dx, p.dy);
+            }
+        }
+        // Copie de secours dans le navigateur, si la page est rechargée ou
+        // fermée par mégarde. La tablette passant d'un élève à l'autre, on
+        // propose la reprise au lieu de l'imposer.
+        {
+            static std::string secours = croc::web::lireSecours();
+            static bool proposer = !secours.empty();
+            static double prochaine = 0.0;
+            if (proposer) { ImGui::OpenPopup("Montage retrouvé"); proposer = false; }
+            if (ImGui::BeginPopupModal("Montage retrouvé", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+                ImGui::TextUnformatted("Un montage n'avait pas été terminé sur cet appareil.");
+                if (ImGui::Button("Le reprendre")) {
+                    std::string erreur;
+                    app.memoriser();
+                    if (croc::depuisTexte(app.circuit, secours, erreur)) { app.ajusterVue = true; app.recalculer(); }
+                    else app.note("Reprise impossible : " + erreur);
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Commencer autre chose")) {
+                    croc::web::ecrireSecours("");
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::EndPopup();
+            } else if (ImGui::GetTime() > prochaine && !app.historique.empty()) {
+                prochaine = ImGui::GetTime() + 2.0;
+                static std::string ecrit;
+                const std::string texte = app.circuit.elems.empty() ? "" : croc::versTexte(app.circuit);
+                if (texte != ecrit) { croc::web::ecrireSecours(texte); ecrit = texte; }
+            }
+        }
+        std::string nomRecu, contenuRecu;
+        if (croc::web::fichierRecu(nomRecu, contenuRecu)) {
+            std::string erreur;
+            app.memoriser();
+            if (croc::depuisTexte(app.circuit, contenuRecu, erreur)) {
+                app.fichierCourant = nomRecu;
+                app.selection = -1;
+                app.ajusterVue = true;
+                app.note("Montage ouvert : " + nomRecu);
+                app.recalculer();
+            } else {
+                app.note("Ouverture impossible : " + erreur);
+            }
+        }
+#endif
         if (demandeOuvrir)      { ImGui::OpenPopup("Ouvrir un montage"); demandeOuvrir = false; }
         if (demandeEnregistrer) { ImGui::OpenPopup("Enregistrer le montage"); demandeEnregistrer = false; }
 
@@ -335,13 +521,7 @@ int main(int, char**)
             ImGui::SetNextItemWidth(420);
             ImGui::InputText("##cheminEnr", chemin, sizeof chemin);
             if (ImGui::Button("Enregistrer")) {
-                std::string erreur;
-                if (croc::enregistrer(app.circuit, chemin, erreur)) {
-                    app.fichierCourant = chemin;
-                    app.note(std::string("Montage enregistré dans ") + chemin);
-                } else {
-                    app.note("Échec de l'enregistrement : " + erreur);
-                }
+                sauver(app, chemin);
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SameLine();
@@ -349,6 +529,12 @@ int main(int, char**)
             ImGui::EndPopup();
         }
 
+        if (afficherAide) { ImGui::OpenPopup("Aide de CrocElec"); afficherAide = false; }
+        if (ImGui::BeginPopupModal("Aide de CrocElec", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            contenuAide();
+            if (ImGui::Button("Fermer") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
         if (afficherApropos) {
             ImGui::OpenPopup("À propos de CrocElec");
             afficherApropos = false;
@@ -370,7 +556,15 @@ int main(int, char**)
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         glfwSwapBuffers(fenetre);
-    }
+    };
+
+#ifdef __EMSCRIPTEN__
+    // Ne revient jamais : les variables locales ci-dessus restent vivantes.
+    emscripten_set_main_loop_arg([](void* f) { (*static_cast<std::function<void()>*>(f))(); },
+                                 &image, 0, true);
+#else
+    while (!glfwWindowShouldClose(fenetre)) image();
+#endif
 
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();

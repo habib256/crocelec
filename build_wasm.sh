@@ -1,0 +1,22 @@
+#!/bin/bash
+# CrocElec — version web (WebAssembly), à servir depuis n'importe quel hébergement statique.
+#   ./build_wasm.sh           construit build-web/site/
+#   ./build_wasm.sh --servir  construit puis ouvre un serveur local
+set -euo pipefail
+cd "$(dirname "$0")"
+
+command -v emcmake >/dev/null || { echo "Emscripten absent (brew install emscripten, ou emsdk)."; exit 1; }
+[[ -f imgui/imgui.cpp ]] || { echo "Dear ImGui absent : lance ./setup_imgui.sh d'abord."; exit 1; }
+
+emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=MinSizeRel
+cmake --build build-web -j 4
+
+mkdir -p build-web/site
+cp web/page.html build-web/site/index.html
+cp build-web/crocelec.js build-web/crocelec.wasm build-web/site/
+echo "Version web prête : build-web/site/"
+
+if [[ "${1:-}" == "--servir" ]]; then
+    echo "http://localhost:8000 (Ctrl+C pour arrêter)"
+    python3 -m http.server 8000 --bind 127.0.0.1 --directory build-web/site
+fi

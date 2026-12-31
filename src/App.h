@@ -18,41 +18,30 @@
 
 namespace croc {
 
+// Les composants ne sont plus des outils : on les prend en main dans la barre
+// (App::enMain) et on les pose, comme dans Crocodile Clips.
 enum class Outil {
     Selection,
-    Gomme,          // efface ce qu'elle touche, comme le crocodile de Crocodile Clips
-    Fil,
-    Pile,
-    Interrupteur,
-    Lampe,
-    Resistance,
-    Moteur,
-    Del,
-    Voltmetre,
-    Amperemetre,
-    Multimetre,
-    Prise,
-    Fusible,
-    Materiau,
-    COUNT
+    Gomme,          // le crocodile : efface ce qu'il touche
 };
 
-Kind kindDeLOutil(Outil o);   // Outil::Selection → Kind::COUNT
-
 struct Reglages {
-    // Mode simple (élève) : gros boutons, gros texte, cinq panneaux seulement
-    // (Schéma, Palette, Propriétés, Lois/Mesures, Bibliothèque). Le mode
-    // complet (professeur) ajoute Multimètre, Relevés, Graphique et Journal.
+    // Mode simple (élève) : gros boutons, gros texte, panneaux essentiels
+    // (Bibliothèque, Lois, Mesures). Le mode complet (professeur) ajoute
+    // Multimètre, Relevés, Graphique, Énergie et Journal.
     // C'est la disposition « Élève » du § 7 du cahier des charges.
     bool modeSimple = true;
 
-    bool afficherValeurs = true;   // U et I accrochés aux dipôles
+    bool afficherValeurs = false;  // U et I mesurés, accrochés aux dipôles
+    bool bulles          = true;   // bulle verte U / I sous le pointeur
+    bool afficherGrille  = false;
+    bool conseils        = true;   // barre d'état et ronds rouges sur les bornes libres
     bool afficherNoms    = true;
     bool afficherNoeuds  = true;   // pastille sur les nœuds de dérivation
     bool animerCourant   = true;
     bool sensElectrons   = false;  // false = sens conventionnel (+ vers −)
     bool vuePaillasse    = false;  // réservé au lot V1 (bascule schéma/paillasse)
-    int  niveau          = 0;      // filtre de la Palette : 6, 5, 4, 3, ou 0 pour tout
+    int  niveau          = 0;      // filtre de la barre de composants : 6, 5, 4, 3, ou 0 pour tout
 };
 
 // Une ligne du tableau de relevés : ce que l'élève recopierait sur son cahier
@@ -73,19 +62,31 @@ struct App {
     // Vue : origine (en pixels écran) et échelle du quadrillage.
     ImVec2 pan  = ImVec2(0, 0);
     float  zoom = 1.0f;
+    // Deux doigts sur l'écran (web) : écartement et déplacement à appliquer.
+    bool   pincement = false;
+    float  pinceFacteur = 1.0f;
+    ImVec2 pinceCentre = ImVec2(0, 0), pinceDecalage = ImVec2(0, 0);
+
+    float  facteurZoom = 1.0f;      // demandé par le menu Affichage
     bool   vueInitialisee = false;
     bool   ajusterVue     = true;   // recadrer sur le montage au prochain rendu
 
-    // Tracé en cours (pose d'un dipôle par glisser). `traceFil` : le tracé
-    // est parti de l'extrémité d'un dipôle en mode Sélection, il donnera un
-    // fil quel que soit l'outil choisi.
+    // Composant pris dans la barre, en attente d'être posé (COUNT : aucun).
+    Kind enMain = Kind::COUNT;
+    bool enMainVertical = false;
+    int  familleOuverte = 0;
+    bool demanderValeur = false;    // ouvrir la fenêtre de réglage du composant choisi
+    std::string aideBarre;          // aide de l'icône survolée, pour la barre d'état
+
+    // Fil en cours de tracé. `bobine` : on a cliqué une extrémité sans tirer,
+    // le fil suit le pointeur jusqu'au clic suivant.
     bool trace = false;
-    bool traceFil = false;
+    bool bobine = false;
     Pt   traceDepart;
     Pt   traceFin;
 
     double tempsAnim = 0.0;   // horloge de l'animation du courant
-    bool   simulationActive = true;
+    bool   pause = false;     // fige le mouvement du courant et le compteur
 
     std::vector<Releve> releves;
     std::string cheminCsv = "releves.csv";
@@ -100,21 +101,38 @@ struct App {
     double acceleration     = 60.0;   // 1 s à l'écran = 1 min au compteur
 
     std::deque<std::string> journal;
+    std::vector<Elem>       pressePapier;
     std::vector<Circuit>    historique;   // pile d'annulation
+    std::vector<Circuit>    refaits;      // ce qu'on a annulé, pour Refaire
     std::string             fichierCourant;
 
     void note(const std::string& message);
     void memoriser();          // à appeler AVANT toute modification du montage
+    void memoriser(const Circuit& avant);
     void annuler();
+    void refaire();
+    std::string conseil() const;   // ce que l'élève peut faire maintenant ("" : rien à dire)
     void recalculer();
     void relever();            // fige une ligne de mesures sur le dipôle choisi
     void avancerCompteur(double dtReel);
+    void prendre(Kind k, bool vertical);
+    void lacher();             // repose le composant en main, abandonne le fil
+    void nouveau();
+    void supprimerSelection();
+    void copier();
+    void coller();
     void tournerSelection();   // quart de tour du dipôle choisi (touche R)
 };
 
-// Panneaux (Panels.cpp)
+// Barres et dessin (Barre.cpp, Schematic.cpp)
+void barreOutils(App& app);
+void barreEtat(App& app);
+void dessineCrocodile(ImDrawList* dl, ImVec2 centre, float rayon, bool mord);
+void dessineSymbole(ImDrawList* dl, const Elem& e, ImVec2 A, ImVec2 B, float zoom, ImU32 col);
+
+// Panneaux (Schematic.cpp, Panels.cpp, Instruments.cpp)
 void panneauSchema(App& app);
-void panneauPalette(App& app);
+void contenuProprietes(App& app);
 void panneauProprietes(App& app);
 void panneauMesures(App& app);
 void panneauLois(App& app);

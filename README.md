@@ -14,10 +14,23 @@ cmake --build build -j
 ./build/crocelec
 ```
 
+### Version web
+
+```bash
+./build_wasm.sh             # Emscripten requis ; produit build-web/site/
+./build_wasm.sh --servir    # idem, puis http://localhost:8000
+```
+
+`build-web/site/` (trois fichiers, environ 0,4 Mo compressés) se dépose tel quel
+sur un hébergement statique. Enregistrer et exporter deviennent des
+téléchargements, ouvrir passe par le sélecteur de fichiers du navigateur.
+Essayé dans Chrome 159 et dans Chromium 81, la version des tablettes sous
+Android 4.4 ; **pas encore sur une vraie Galaxy Tab 4**.
+
 ## Recette
 
 ```bash
-./build/crocelec_tests      # 90 vérifications chiffrées, tirées des cours
+./build/crocelec_tests      # 136 vérifications chiffrées, tirées des cours
 ```
 
 Chaque test reprend une valeur écrite dans un chapitre : 9 V et cinq lampes en
@@ -31,7 +44,7 @@ montrée à un élève est devenue fausse.
 |---|---|---|
 | **V0 — socle** | fenêtre dockée, canevas, solveur continu, animation du courant | **fait** |
 | **V1 — 5e** | série/dérivation, nœuds, panneau Lois, mode panne, appareils simplifiés | **fait**, sauf la double vue schéma ⟷ paillasse |
-| **V2 — 4e** | multimètre à calibres, relevés, export CSV, build tablette | **fait**, sauf le build WebAssembly |
+| **V2 — 4e** | multimètre à calibres, relevés, export CSV, build tablette | **fait** ; build web à valider sur Galaxy Tab 4, disposition « Tablette » à faire |
 | **V3 — 3e** | générateur réglable, caractéristique U = f(I), puissance et énergie | **fait**, sauf le glisser-déposer d'une grandeur vers le graphique |
 
 Déjà utilisable en classe : les dix-huit montages de la **Bibliothèque** —
@@ -46,24 +59,28 @@ Restent à saisir, faute du schéma exact du cours : le circuit mixte du TP
 
 ## Ce qui est en place
 
-- **Deux modes** (menu Mode) : **Simple (élève)**, actif au démarrage — cinq
-  panneaux seulement (Schéma, Palette, Propriétés, Lois/Mesures en onglets,
-  Bibliothèque), gros boutons, texte agrandi, dernier message affiché en
-  bandeau au bas du schéma ; **Complet (professeur)** — s'y ajoutent
-  Multimètre, Relevés, Graphique, Journal, la bascule Électrons et les
-  réglages d'affichage.
-- **Éditeur** : les trois gestes de Crocodile Clips — poser un dipôle au
-  glisser, **tirer un fil depuis l'extrémité d'un dipôle** (tracé orthogonal,
-  sans changer d'outil), effacer à la **Gomme** en passant dessus. Quart de
-  tour avec R ou le bouton « Tourner » (utilisable au doigt), déplacement,
-  annulation, zoom molette. Un clic sur un interrupteur le manœuvre en cours de
-  simulation. Une extrémité posée au milieu d'un fil s'y raccorde (jonction en T).
-- **Palette par familles** (générateurs, commande, récepteurs, sécurité et
-  matériaux, mesure) avec un **filtre par niveau** : en 4e, on voit ce qui sert
-  en 6e, 5e et 4e, pas la prise 230 V de 3e.
+- **Écran calqué sur Crocodile Clips 3** : menus Fichier, Édition, Affichage,
+  Mesure, Options, Fenêtre, ? ; barre d'icônes où chaque famille déroule ses
+  composants ; plan de travail blanc sur toute la largeur ; volet du bas à la
+  place de l'oscillogramme ; barre d'état et aide F1. Les icônes et le crocodile
+  sont dessinés par le code, rien n'est repris du logiciel d'origine.
+- **Mêmes gestes** : glisser une icône (ou la cliquer puis cliquer le plan de
+  travail) ; cliquer une extrémité pour dérouler un fil, ou le tirer ; cliquer la
+  valeur d'un composant pour la changer ; cliquer le bouton sous l'interrupteur ;
+  effacer au **crocodile**, qui propose de remplacer un composant grillé ; bulle
+  verte U / I au survol. R tourne, Ctrl+Z annule, Ctrl+C / X / V copient.
+- **Deux modes** (menu Options) : **simple (élève)**, actif au démarrage — gros
+  boutons, texte agrandi, panneaux Bibliothèque, Lois et Mesures ; **complet
+  (professeur)** — s'y ajoutent Multimètre, Relevés, Graphique, Énergie, Journal
+  et la bascule Électrons.
+- **Filtre par niveau** (menu Options) : en 4e, on voit ce qui sert en 6e, 5e et
+  4e, pas la prise 230 V de 3e.
 - **Solveur** : analyse nodale modifiée, régime continu, permanent (aucun bouton
   « lancer »). Lampe **non ohmique** (sa résistance monte avec la température),
   DEL à tension de seuil, court-circuit calculé au lieu de faire échouer le calcul.
+- **Lampe** : son éclat suit la tension reçue, de la lueur (sous-tension) à
+  l'éblouissement (surtension) ; au-delà de 1,4 fois sa tension nominale elle
+  grille, et le message compare tension reçue et tension prévue.
 - **Panneau Lois** : unicité de l'intensité en série, additivité des tensions,
   loi des nœuds, unicité de la tension en dérivation, loi d'Ohm — énoncées et
   vérifiées sur le montage de l'élève.
@@ -86,7 +103,15 @@ Restent à saisir, faute du schéma exact du cours : le circuit mixte du TP
   bandeau de danger permanent, courant animé en va-et-vient (alternatif).
 - **6e ch.13** : matériau test entre deux pinces (cuivre, graphite, eau
   salée, plastique, bois sec, verre) et fusible réarmable.
-- **Sécurité et pannes** : clic droit sur un dipôle pour le faire griller, le
+- **Aides à l'élève** : les fils suivent le composant qu'on déplace ; un
+  composant lâché sur un fil s'y insère en série ; les bornes non reliées
+  portent un rond rouge et la barre d'état dit quoi faire (Options > Conseils à
+  l'élève pour s'en passer) ; Régler / Tourner / Effacer apparaissent dans la
+  barre pour le composant choisi ; Annuler et Refaire couvrent aussi les
+  réglages ; la Bibliothèque se filtre par classe. Au doigt : appui long pour
+  le menu, deux doigts pour zoomer. Dans le navigateur, un montage interrompu
+  est proposé à la reprise.
+- **Sécurité et pannes** : clic droit (ou appui long) sur un dipôle pour le faire griller, le
   remplacer, inverser une pile ; lampe et DEL qui grillent ; court-circuit
   signalé et commenté.
 - **Fichiers** : format `.croc` texte, lisible et versionnable.
@@ -97,11 +122,14 @@ Restent à saisir, faute du schéma exact du cours : le circuit mixte du TP
 src/Circuit.*     dipôles, netlist (nœuds, branches, dérivations)
 src/Solver.*      MNA + point fixe pour la lampe et la DEL + résolution LU
 src/Schematic.cpp canevas : symboles normalisés, courant animé, édition
-src/Panels.cpp    Palette, Propriétés, Mesures, Lois, Journal, Bibliothèque
+src/Barre.cpp     barre d'icônes par familles, barre d'état, crocodile
+src/Panels.cpp    Propriétés, Mesures, Lois, Journal, Bibliothèque
 src/Instruments.* multimètre, tableau de relevés, tracé U = f(I)
 src/Exemples.cpp  montages du cours livrés avec le logiciel
 src/Format.*      écriture française des grandeurs (virgule, mA, kΩ)
 src/Serialize.*   fichiers .croc
+src/Web.*         téléchargement et ouverture de fichiers dans le navigateur
+web/              page d'accueil de la version web, police embarquée
 tests/            recette chiffrée, sans interface
 ```
 

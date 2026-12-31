@@ -12,6 +12,10 @@ namespace croc {
 
 struct Circuit;
 
+// Le format lui-même, sans fichier : la version web n'a pas de disque.
+std::string versTexte(const Circuit& c);
+bool depuisTexte(Circuit& c, const std::string& texte, std::string& erreur);
+
 bool enregistrer(const Circuit& c, const std::string& chemin, std::string& erreur);
 bool ouvrir(Circuit& c, const std::string& chemin, std::string& erreur);
 
