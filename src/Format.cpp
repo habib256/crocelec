@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace croc {
@@ -17,6 +18,8 @@ std::string bruteSig(double v, int sig)
     if (v == 0.0) return "0";
     double av = std::fabs(v);
     int expo = (int)std::floor(std::log10(av));
+    // 99,99999 s'arrondit à 100 : sans cela on écrirait « 100,0 » ici, « 100 » là.
+    if (std::round(std::fabs(v) / std::pow(10.0, expo - sig + 1)) >= std::pow(10.0, sig)) ++expo;
     int dec  = sig - 1 - expo;          // chiffres après la virgule
     if (dec < 0)  dec = 0;
     if (dec > 12) dec = 12;
@@ -130,6 +133,30 @@ std::string fmtEuros(double euros)
     char buf[48];
     std::snprintf(buf, sizeof buf, "%.2f", euros);
     return francise(buf) + euro;
+}
+
+std::string fmtCourt(double v, int dec)
+{
+    char b[64];
+    std::snprintf(b, sizeof b, "%.*f", dec, v);
+    std::string s(b);
+    if (s.find('.') != std::string::npos) {
+        while (s.back() == '0') s.pop_back();
+        if (s.back() == '.') s.pop_back();
+    }
+    return francise(s);
+}
+
+bool lireNombre(const std::string& texte, double& v)
+{
+    std::string s;
+    for (char c : texte)
+        if (c != ' ') s += (c == ',') ? '.' : c;
+    char* fin = nullptr;
+    const double lu = std::strtod(s.c_str(), &fin);
+    if (s.empty() || *fin != 0 || !std::isfinite(lu)) return false;
+    v = lu;
+    return true;
 }
 
 } // namespace croc

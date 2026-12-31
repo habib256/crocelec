@@ -110,9 +110,9 @@ void construireDisposition(ImGuiID dockspace, bool simple)
     ImGui::DockBuilderDockWindow("Schéma", centre);
     if (ImGuiDockNode* n = ImGui::DockBuilderGetNode(centre))
         n->SetLocalFlags(n->LocalFlags | ImGuiDockNodeFlags_NoTabBar);
-    for (const char* nom : {"Bibliothèque", "Propriétés", "Multimètre", "Relevés", "Journal"})
+    for (const char* nom : {"Bibliothèque", "Propriétés", "Relevés", "Journal"})
         ImGui::DockBuilderDockWindow(nom, basGauche);
-    for (const char* nom : {"Lois", "Mesures", "Graphique", "Énergie"})
+    for (const char* nom : {"Lois", "Mesures", "Multimètre", "Graphique", "Énergie"})
         ImGui::DockBuilderDockWindow(nom, basDroite);
     ImGui::DockBuilderFinish(dockspace);
 }
@@ -244,7 +244,7 @@ int main(int, char**)
 #ifdef __EMSCRIPTEN__
     io.IniFilename = nullptr;        // pas de disque : disposition d'origine à chaque visite
 #else
-    io.IniFilename = "crocelec-v5.ini";  // la disposition survit à la fermeture
+    io.IniFilename = "crocelec-v6.ini";  // la disposition survit à la fermeture
                                      // (suffixe de version : une disposition enregistrée
                                      //  avant l'ajout d'un panneau le laisserait flotter)
 #endif
@@ -300,6 +300,30 @@ int main(int, char**)
             dispositionFaite = true;
         }
 
+        // Un montage de TP a besoin d'un panneau du mode complet : on l'ouvre.
+        // Le focus attend que les panneaux soient en place.
+        if (!app.panneauDemande.empty()) {
+            static int attente = 0;
+            for (Panneau& p : panneaux)
+                if (app.panneauDemande == p.nom || (app.panneauDemande == "Graphique" && p.dessine == croc::panneauReleves))
+                    p.visible = true;
+            if (app.reglages.modeSimple) {
+                app.reglages.modeSimple = false;
+                appliquerEchelleDuMode(false);
+                construireDisposition(dockspace, false);
+                app.ajusterVue = true;
+            }
+            // À gauche les relevés ou la consigne, à droite le panneau demandé :
+            // un seul onglet peut passer devant à chaque image.
+            if (++attente == 4) ImGui::SetWindowFocus(app.panneauDemande == "Graphique" ? "Relevés" : "Bibliothèque");
+            if (attente > 6) {
+                ImGui::SetWindowFocus(app.panneauDemande.c_str());
+                app.panneauDemande.clear();
+                app.ajusterVue = true;
+                attente = 0;
+            }
+        }
+
         if (ImGui::BeginMainMenuBar()) {
             // Menus de la version française de Crocodile Clips : Fichier,
             // Edition, Affichage, Mesure, Options, Fenêtre, ?.
@@ -353,7 +377,7 @@ int main(int, char**)
                 if (!r.modeSimple) {
                     if (ImGui::MenuItem("Multimètre")) app.prendre(croc::Kind::Multimetre, true);
                     ImGui::Separator();
-                    if (ImGui::MenuItem("Relever les mesures", "Ctrl+R", false, choisi)) app.relever();
+                    if (ImGui::MenuItem("Relever les mesures", "Ctrl+R", false, app.indiceSuivi() >= 0)) app.relever();
                     if (ImGui::MenuItem("Effacer les relevés", nullptr, false, !app.releves.empty())) app.releves.clear();
                 }
                 ImGui::EndMenu();
@@ -543,7 +567,12 @@ int main(int, char**)
             ImGui::TextUnformatted("CrocElec — simulateur de circuits électriques pour le collège");
             ImGui::TextDisabled("Physique-Chimie · cycle 4 · symboles normalisés, unités françaises");
             ImGui::Separator();
-            ImGui::TextUnformatted("Dear ImGui (branche docking) · GLFW · OpenGL 3");
+            ImGui::TextUnformatted("© 2026 Arnaud Verhille");
+            ImGui::TextUnformatted("Logiciel libre sous licence GNU GPL version 3, fourni sans aucune garantie :");
+            ImGui::TextUnformatted("tu peux l'utiliser, le partager et le modifier selon cette licence.");
+            ImGui::TextUnformatted("Code source : https://github.com/habib256/crocelec");
+            ImGui::Separator();
+            ImGui::TextDisabled("Avec Dear ImGui (licence MIT), GLFW (zlib) et, sur le web, la police DejaVu.");
             if (ImGui::Button("Fermer")) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }

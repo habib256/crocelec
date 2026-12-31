@@ -15,6 +15,7 @@ struct Exemple {
     const char* chapitre;
     const char* attendu;
     void (*construire)(Circuit&);
+    const char* panneau = nullptr;   // panneau du mode complet indispensable au montage
 };
 
 const std::vector<Exemple>& exemples();

@@ -66,6 +66,7 @@ std::string App::conseil() const
         if (e.kind == Kind::Interrupteur && !e.ferme && !ouvert) ouvert = &e;
     }
     if (diag.courtCircuit) return "Court-circuit : un fil relie directement les deux bornes du générateur.";
+    if (!diag.branchement.empty()) return diag.branchement;
     if (detruit) return detruit->nom + " ne fonctionne plus : clique dessus avec le crocodile pour le remplacer.";
     if (!generateur) return "Il manque une pile pour faire circuler le courant.";
     if (!recepteur) return "Ajoute une lampe ou un autre récepteur.";
@@ -76,13 +77,30 @@ std::string App::conseil() const
     return "";
 }
 
+int App::indiceSuivi()
+{
+    const int n = (int)circuit.elems.size();
+    if (selection >= 0 && selection < n && estRecepteur(circuit.elems[selection].kind)) {
+        dipoleSuivi = circuit.elems[selection].nom;
+        return selection;
+    }
+    int premier = -1;
+    for (int k = 0; k < n; ++k) {
+        if (!estRecepteur(circuit.elems[k].kind)) continue;
+        if (circuit.elems[k].nom == dipoleSuivi) return k;
+        if (premier < 0) premier = k;
+    }
+    return premier;
+}
+
 void App::relever()
 {
-    if (selection < 0 || selection >= (int)circuit.elems.size()) {
-        note("Choisis d'abord le dipôle à relever dans le schéma.");
+    const int suivi = indiceSuivi();
+    if (suivi < 0) {
+        note("Rien à relever : le montage n'a ni lampe, ni résistance, ni autre récepteur.");
         return;
     }
-    const Elem& e = circuit.elems[selection];
+    const Elem& e = circuit.elems[suivi];
     Releve r;
     r.dipole = e.nom;
     r.u = std::fabs(e.u);

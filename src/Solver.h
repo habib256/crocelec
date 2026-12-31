@@ -25,6 +25,7 @@ struct Diagnostic {
     int  iterations    = 0;      // tours de point fixe (lampes, DEL)
     int  taille        = 0;      // dimension du système résolu
     double dureeMs     = 0;
+    std::string branchement;     // appareil de mesure mal branché ("" : rien à redire)
     std::vector<std::string> messages; // pour le panneau Journal
 };
 

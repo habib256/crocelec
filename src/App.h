@@ -89,6 +89,8 @@ struct App {
     bool   pause = false;     // fige le mouvement du courant et le compteur
 
     std::vector<Releve> releves;
+    std::string dipoleSuivi;        // dernier récepteur choisi : c'est lui qu'on relève
+    std::string panneauDemande;     // panneau du mode complet à ouvrir (montages du TP)
     std::string cheminCsv = "releves.csv";
 
     // Énergie (3e ch.7) : calcul E = P × t sur l'appareil choisi, et compteur
@@ -113,7 +115,8 @@ struct App {
     void refaire();
     std::string conseil() const;   // ce que l'élève peut faire maintenant ("" : rien à dire)
     void recalculer();
-    void relever();            // fige une ligne de mesures sur le dipôle choisi
+    int  indiceSuivi();        // récepteur étudié ; régler la pile ne le change pas (-1 : aucun)
+    void relever();            // fige une ligne de mesures sur ce récepteur
     void avancerCompteur(double dtReel);
     void prendre(Kind k, bool vertical);
     void lacher();             // repose le composant en main, abandonne le fil

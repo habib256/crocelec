@@ -154,8 +154,8 @@ void mesureAuMultimetre(Circuit& c)
     c.ajouter(faire(Kind::Fil, {0, 8}, {0, 5}));
 }
 
-// 4e ch.9 / 3e ch.6 : le TP « caractéristique ». Le générateur se règle dans
-// Propriétés ; chaque réglage donne un point à relever.
+// 4e ch.9 / 3e ch.6 : le TP « caractéristique ». On règle le générateur en
+// cliquant sa valeur ; chaque réglage donne un point à relever.
 void caracteristique(Circuit& c)
 {
     c.ajouter(faire(Kind::Pile, {0, 5}, {0, 3}, 2.0, 0.0));
@@ -370,16 +370,16 @@ const std::vector<Exemple> kExemples = {
      "R = 60 ohm sous 6 V : I = 0,1 A = 100 mA.", loiDOhm},
 
     {"DEL avec résistance de protection", "4e ch.9 — Résistance et loi d'Ohm",
-     "9 V, DEL 2 V, R = 350 ohm : I = 20 mA. Retire la résistance et la DEL grille.", delProtegee},
+     "9 V, DEL 2 V, R = 350 ohm : I = 20 mA. Remplace la résistance par un fil et la DEL grille.", delProtegee},
 
     {"Mesure au multimètre", "4e ch.7 — Utilisation du multimètre",
      "Ampèremètre en série, borne 10 A : l'écran affiche 0,19 A = 190 mA. Passe le sélecteur sur V "
-     "sans changer de borne, ou branche-le en dérivation, et le fusible fond.", mesureAuMultimetre},
+     "sans changer de borne : l'avertissement s'affiche. Branche-le en dérivation sur la pile : le fusible fond.",
+     mesureAuMultimetre, "Multimètre"},
 
     {"Caractéristique U = f(I) d'un conducteur ohmique", "4e ch.9 / 3e ch.6 — TP tableur",
-     "Règle la pile dans Propriétés, clique « Relever » à chaque valeur, puis lis le coefficient "
-     "directeur dans Graphique : il vaut 82 ohm. Remplace la résistance par une lampe : la courbe "
-     "n'est plus une droite.", caracteristique},
+     "Clique la valeur de la pile pour la régler, puis « Relever », et recommence avec d'autres tensions. "
+     "Lis le coefficient directeur dans Graphique : il vaut 82 ohm.", caracteristique, "Graphique"},
 
     {"Guirlande en série (6 lampes)", "5e ch.8 — Différenciation : la panne",
      "Fais griller une lampe : toute la guirlande s'éteint.", guirlandeSerie},
@@ -388,21 +388,21 @@ const std::vector<Exemple> kExemples = {
      "Le fil relie le + au − : la pile débite un courant énorme et la lampe s'éteint.", courtCircuit},
 
     {"Test conducteur ou isolant", "6e ch.13 — Électricité et sécurité",
-     "Change le matériau dans Propriétés. Cuivre et graphite : la lampe brille (moins avec le graphite). "
+     "Clique le nom du matériau pour en changer. Cuivre et graphite : la lampe brille (moins avec le graphite). "
      "Eau salée : elle luit à peine. Plastique, bois, verre : elle reste éteinte, ce sont des isolants.",
      conducteurIsolant},
 
     {"Fusible contre le court-circuit", "6e ch.13 / 4e ch.6 — Sécurité",
      "Ferme K2 : la lampe est court-circuitée, le fusible de 1 A fond et ouvre le circuit avant que la "
-     "pile ne chauffe. Rouvre K2 puis clique sur le fusible pour le remplacer.", fusibleProtection},
+     "pile ne chauffe. Rouvre K2, puis clique le fusible avec le crocodile pour le remplacer.", fusibleProtection},
 
     {"Circuit mixte : série et dérivation", "4e ch.8 — Approfondissement",
      "R1 = 100 ohm en série avec R2 et R3 = 200 ohm en dérivation : 4,50 V aux bornes de R1 comme de "
      "R2 et R3, 45,0 mA dans R1 qui se partagent en 22,5 mA + 22,5 mA.", circuitMixte},
 
     {"Caractéristique U = f(I) d'une lampe", "3e ch.6 — Approfondissement",
-     "Règle la pile de 1 V à 6 V et relève à chaque pas : les points ne sont pas alignés, la lampe "
-     "n'est pas un conducteur ohmique. Sa résistance passe d'environ 15 ohm à 60 ohm.", caracteristiqueLampe},
+     "Clique la valeur de la pile, règle-la de 1 V à 6 V et clique « Relever » à chaque pas : les points ne sont pas alignés, la lampe "
+     "n'est pas un conducteur ohmique. Sa résistance passe d'environ 15 ohm à 60 ohm.", caracteristiqueLampe, "Graphique"},
 
     {"Applications : lave-linge, smartphone, bouilloire", "4e ch.10 — Applications",
      "Lave-linge 46 ohm sous 230 V : 5,00 A. Smartphone 20 ohm sous 5 V : 250 mA. "
@@ -412,9 +412,9 @@ const std::vector<Exemple> kExemples = {
      "1 kohm sous 220 V : I = 220 / 1 000 = 0,22 A = 220 mA.", ventilateur},
 
     {"Puissance, énergie et coût", "3e ch.7 — Puissance et énergie",
-     "Choisis le sèche-cheveux puis ouvre l'onglet Énergie : P = 2 000 W. En 15 min, "
+     "Clique le sèche-cheveux et regarde le panneau Énergie : P = 2 000 W. En 15 min, "
      "E = 2 kW x 0,25 h = 0,5 kWh, soit 0,10 euro à 0,20 euro le kWh. Allume les autres appareils "
-     "et lance le compteur.", puissanceEnergie},
+     "et lance le compteur.", puissanceEnergie, "Énergie"},
 
     {"Installation domestique en dérivation", "4e ch.6 — Approfondissement",
      "Chaque appareil reçoit 230 V. Les intensités s'ajoutent : 0,26 + 2 + 5 = 7,26 A pour un "

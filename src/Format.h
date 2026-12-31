@@ -17,6 +17,11 @@ extern const char* kOhm;
 // insécable comme séparateur de milliers.
 std::string fmtNombre(double v, int sig = 3);
 
+// Nombre écrit au plus court (4,5 · 12 · 0,05), au plus `dec` décimales, et sa
+// lecture : la virgule comme le point sont acceptés.
+std::string fmtCourt(double v, int dec);
+bool        lireNombre(const std::string& texte, double& v);
+
 std::string fmtTension(double u);     // 1,80 V   ·  12,8 V  ·  230 V
 std::string fmtIntensite(double i);   // 190 mA   ·  0,220 A → 220 mA · 5,00 A
 std::string fmtResistance(double r);  // 60,0 Ω   ·  1,00 kΩ ·  10,0 MΩ

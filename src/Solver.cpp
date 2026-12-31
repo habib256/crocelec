@@ -101,7 +101,7 @@ double resistanceModele(const Elem& e)
     case Kind::Resistance:   return e.valeur > 0 ? e.valeur : 1e-3;
     case Kind::Moteur:       return e.valeur > 0 ? e.valeur : 1e-3;
     case Kind::Voltmetre:    return kRVoltmetre;
-    case Kind::Amperemetre:  return kRAmperemetre;
+    case Kind::Amperemetre:  return e.grillee ? kROuvert : kRAmperemetre;
     case Kind::Lampe:        return e.grillee ? kROuvert
                                               : (e.rEff > 0 ? e.rEff : resistanceLampe(e.valeur, e.valeur2, 0.0));
     case Kind::Del:          return e.grillee ? kROuvert : (e.rEff > 0 ? e.rEff : kROuvert);
@@ -359,6 +359,7 @@ bool resoudreUneFois(Circuit& c, Diagnostic& diag)
 {
     for (Elem& e : c.elems) { e.u = e.i = e.p = 0; e.allume = false; }
     diag.boucleFermee = diag.courtCircuit = diag.singulier = false;
+    diag.branchement.clear();
     bool coupure = false;
 
     if (c.net.nbNoeuds >= 1) {
@@ -458,13 +459,39 @@ bool resoudreUneFois(Circuit& c, Diagnostic& diag)
             }
         }
 
+        if (e.kind == Kind::Amperemetre && !e.grillee && std::fabs(e.i) > kIFusible) {
+            e.grillee = true;
+            coupure   = true;
+            diag.messages.push_back(e.nom + " : fusible fondu. Un ampèremètre se branche EN SÉRIE avec un récepteur ; "
+                                            "en dérivation il court-circuite le dipôle.");
+        }
+    }
+
+    // Une protection vient de s'ouvrir : le courant qu'on lit n'existe déjà
+    // plus. Accuser la pile ferait oublier la vraie cause, on recalcule d'abord.
+    if (coupure) return true;
+
+    for (std::size_t k = 0; k < c.elems.size(); ++k) {
+        const Elem& e = c.elems[k];
+        if (estVoltmetre(e) && !(e.kind == Kind::Multimetre && e.mode == ModeMultimetre::Resistance) &&
+            std::fabs(e.u) > 0.1 && enSerieAvecUnRecepteur(c, (int)k))
+            diag.branchement = e.nom + " est branché en série : il ne laisse presque pas passer le courant. "
+                                       "Un voltmètre se branche EN DÉRIVATION, aux bornes du dipôle.";
+        if (estAmperemetre(e) && !e.grillee && std::fabs(e.i) > 1e-6)
+            for (const Elem& r : c.elems)
+                if (estRecepteur(r.kind) && !r.grillee &&
+                    ((r.na == e.na && r.nb == e.nb) || (r.na == e.nb && r.nb == e.na)))
+                    diag.branchement = e.nom + " est en dérivation sur " + r.nom + " : il le court-circuite. "
+                                               "Un ampèremètre se branche EN SÉRIE.";
+
         if (e.kind == Kind::Pile && std::fabs(e.i) > kSeuilCourtCircuit) {
             diag.courtCircuit = true;
             diag.messages.push_back("Court-circuit : " + e.nom + " débite " + fmtIntensite(std::fabs(e.i)) +
                                     ". Ne jamais relier directement le + au − d'une pile.");
         }
     }
-    return coupure;
+    if (!diag.branchement.empty()) diag.messages.push_back(diag.branchement);
+    return false;
 }
 
 } // namespace
@@ -487,8 +514,8 @@ Diagnostic resoudre(Circuit& c)
     c.construireNetlist();
     // Un disjoncteur qui déclenche ou une lampe qui grille change le montage :
     // on le recalcule aussitôt, sinon l'élève verrait encore le courant
-    // d'avant la coupure. Chaque tour ouvre au moins un dipôle, quatre suffisent.
-    for (int tour = 0; tour < 4; ++tour)
+    // d'avant la coupure. Chaque tour ouvre au moins un dipôle : la boucle s'arrête forcément.
+    for (std::size_t tour = 0; tour <= c.elems.size(); ++tour)
         if (!resoudreUneFois(c, diag)) break;
 
     // Les tours successifs répètent les avertissements permanents (ohmmètre

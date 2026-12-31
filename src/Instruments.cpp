@@ -234,11 +234,11 @@ void panneauReleves(App& app)
 {
     ImGui::Begin("Relevés");
 
-    const bool dipoleChoisi = (app.selection >= 0 && app.selection < (int)app.circuit.elems.size());
-    if (dipoleChoisi)
-        ImGui::Text("Dipôle suivi : %s", app.circuit.elems[app.selection].nom.c_str());
+    const int suivi = app.indiceSuivi();
+    if (suivi >= 0)
+        ImGui::Text("Dipôle suivi : %s", app.circuit.elems[suivi].nom.c_str());
     else
-        ImGui::TextDisabled("Choisis un dipôle dans le schéma pour le relever.");
+        ImGui::TextDisabled("Pose une lampe ou une résistance pour la relever.");
 
     if (ImGui::Button("Relever")) app.relever();
     ImGui::SameLine();
@@ -315,8 +315,7 @@ void panneauGraphique(App& app)
     // On trace le dipôle sélectionné s'il a des relevés, sinon le premier
     // dipôle relevé : l'élève ne devrait jamais avoir à choisir deux fois.
     std::string cible;
-    if (app.selection >= 0 && app.selection < (int)app.circuit.elems.size())
-        cible = app.circuit.elems[app.selection].nom;
+    if (const int suivi = app.indiceSuivi(); suivi >= 0) cible = app.circuit.elems[suivi].nom;
     bool trouve = false;
     for (const Releve& r : app.releves)
         if (r.dipole == cible) { trouve = true; break; }
@@ -346,8 +345,10 @@ void panneauGraphique(App& app)
             ImGui::TextColored(kRouge, "La droite ne passe pas par l'origine.");
         ImGui::PopTextWrapPos();
     } else {
+        ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled("Fais varier le générateur et clique « Relever » plusieurs fois : "
                             "le nuage de points et sa droite apparaîtront ici.");
+        ImGui::PopTextWrapPos();
     }
 
     // ── Tracé ────────────────────────────────────────────────────────────
@@ -409,12 +410,22 @@ void panneauGraphique(App& app)
 
 namespace {
 
-// Ce qu'on branche sur une prise ou une pile pour qu'il consomme : c'est sur
-// eux que le wattmètre a un sens.
-bool estRecepteur(Kind k)
+// Nombre à saisir, avec une virgule, entouré de ses boutons − et +.
+void saisie(const char* nom, double& valeur, double pas, double mini, double maxi, int dec)
 {
-    return k == Kind::Lampe || k == Kind::Resistance || k == Kind::Moteur ||
-           k == Kind::Del || k == Kind::Materiau;
+    ImGui::PushID(nom);
+    char texte[32];
+    std::snprintf(texte, sizeof texte, "%s", fmtCourt(valeur, dec).c_str());
+    ImGui::SetNextItemWidth(90);
+    if (ImGui::InputText("##valeur", texte, sizeof texte, ImGuiInputTextFlags_AutoSelectAll)) lireNombre(texte, valeur);
+    ImGui::SameLine(0.0f, 4.0f);
+    if (ImGui::Button("−")) valeur -= pas;
+    ImGui::SameLine(0.0f, 4.0f);
+    if (ImGui::Button("+")) valeur += pas;
+    ImGui::SameLine();
+    ImGui::TextUnformatted(nom);
+    valeur = std::clamp(valeur, mini, maxi);
+    ImGui::PopID();
 }
 
 std::string fmtDuree(double secondes)
@@ -488,9 +499,7 @@ void panneauEnergie(App& app)
 
         ImGui::Spacing();
         ImGui::Text("Énergie reçue : E = P x t");
-        ImGui::SetNextItemWidth(120);
-        ImGui::InputDouble("durée (min)", &app.dureeMinutes, 5.0, 60.0, "%.0f");
-        app.dureeMinutes = std::clamp(app.dureeMinutes, 0.0, 525600.0);
+        saisie("durée (min)", app.dureeMinutes, 5.0, 0.0, 525600.0, 1);
         const struct { const char* libelle; double minutes; } durees[] = {
             {"10 min", 10}, {"15 min", 15}, {"1 h", 60}, {"2 h", 120}, {"24 h", 1440}};
         for (const auto& d : durees) {
@@ -536,9 +545,7 @@ void panneauEnergie(App& app)
     }
 
     ImGui::Separator();
-    ImGui::SetNextItemWidth(120);
-    ImGui::InputDouble("prix du kWh (euros)", &app.prixKWh, 0.01, 0.05, "%.4f");
-    app.prixKWh = std::max(0.0, app.prixKWh);
+    saisie("prix du kWh (euros)", app.prixKWh, 0.01, 0.0, 1000.0, 4);
     ImGui::TextDisabled("Tarif à vérifier sur une facture récente.");
 
     ImGui::PopTextWrapPos();

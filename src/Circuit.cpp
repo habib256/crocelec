@@ -1,6 +1,7 @@
 #include "Circuit.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <numeric>
@@ -280,12 +281,79 @@ void Circuit::construireNetlist()
             net.position[n] = kv.first;
         }
     }
+
+    trouverCircuits();
+}
+
+bool estVoltmetre(const Elem& e)
+{
+    return e.kind == Kind::Voltmetre ||
+           (e.kind == Kind::Multimetre && e.borne == BorneMultimetre::VOhm && e.mode != ModeMultimetre::Intensite);
+}
+
+bool estAmperemetre(const Elem& e)
+{
+    return e.kind == Kind::Amperemetre || (e.kind == Kind::Multimetre && !estVoltmetre(e));
+}
+
+// Range chaque dipôle dans son circuit fermé. Deux dipôles sont dans le même
+// quand une boucle passe par les deux (composantes biconnexes, algorithme de
+// Tarjan) : un montage posé à côté ou un composant en l'air n'y changent rien.
+void Circuit::trouverCircuits()
+{
+    net.nbCircuits = 0;
+    net.derivation.assign(net.nbNoeuds, 0);
+    std::vector<std::vector<int>> voisins(net.nbNoeuds);
+    for (int k = 0; k < (int)elems.size(); ++k) {
+        Elem& e = elems[k];
+        e.circuit = -1;
+        if (e.kind == Kind::Fil || estVoltmetre(e) || e.na == e.nb) continue;
+        voisins[e.na].push_back(k);
+        voisins[e.nb].push_back(k);
+    }
+
+    std::vector<int> ordre(net.nbNoeuds, 0), bas(net.nbNoeuds, 0), pile;
+    std::vector<char> vu(elems.size(), 0);
+    int horloge = 0;
+    std::function<void(int)> visiter = [&](int n) {
+        ordre[n] = bas[n] = ++horloge;
+        for (int k : voisins[n]) {
+            if (vu[k]) continue;
+            vu[k] = 1;
+            pile.push_back(k);
+            const int m = (elems[k].na == n) ? elems[k].nb : elems[k].na;
+            if (ordre[m]) { bas[n] = std::min(bas[n], ordre[m]); continue; }
+            visiter(m);
+            bas[n] = std::min(bas[n], bas[m]);
+            if (bas[m] < ordre[n]) continue;
+            // Tout ce qui est empilé depuis k forme un bloc. Un seul dipôle :
+            // aucune boucle ne passe par lui.
+            const std::size_t debut = std::find(pile.begin(), pile.end(), k) - pile.begin();
+            if (pile.size() - debut > 1) {
+                std::vector<int> branches(net.nbNoeuds, 0);
+                for (std::size_t p = debut; p < pile.size(); ++p) {
+                    Elem& e = elems[pile[p]];
+                    e.circuit = net.nbCircuits;
+                    if (++branches[e.na] >= 3) net.derivation[e.na] = 1;
+                    if (++branches[e.nb] >= 3) net.derivation[e.nb] = 1;
+                }
+                ++net.nbCircuits;
+            }
+            pile.resize(debut);
+        }
+    };
+    for (int n = 0; n < net.nbNoeuds; ++n)
+        if (!ordre[n]) visiter(n);
 }
 
 bool Circuit::estNoeudDeDerivation(int noeud) const
 {
-    if (noeud < 0 || noeud >= net.nbNoeuds) return false;
-    return net.degre[noeud] >= 3;
+    return noeud >= 0 && noeud < net.nbNoeuds && net.derivation[noeud];
+}
+
+bool Circuit::estJonction(int noeud) const
+{
+    return noeud >= 0 && noeud < net.nbNoeuds && net.degre[noeud] >= 3;
 }
 
 int Circuit::nbNoeudsDeDerivation() const
@@ -303,8 +371,7 @@ std::vector<std::vector<int>> Circuit::groupesParalleles() const
     std::map<std::pair<int, int>, std::vector<int>> parPaire;
     for (std::size_t i = 0; i < elems.size(); ++i) {
         const Elem& e = elems[i];
-        if (e.kind == Kind::Fil) continue;
-        if (e.na < 0 || e.nb < 0 || e.na == e.nb) continue;
+        if (e.circuit < 0) continue;          // fil, voltmètre, composant hors circuit
         parPaire[{std::min(e.na, e.nb), std::max(e.na, e.nb)}].push_back((int)i);
     }
     std::vector<std::vector<int>> groupes;
@@ -457,6 +524,35 @@ std::vector<Pt> extremitesLibres(const Circuit& c)
         for (Pt p : {c.elems[k].a, c.elems[k].b})
             if (branchesEn(c, p, k).empty() && !auMilieuDUnFil(c, p)) v.push_back(p);
     return v;
+}
+
+bool enSerieAvecUnRecepteur(const Circuit& c, int index)
+{
+    const Elem& appareil = c.elems[index];
+    if (appareil.na < 0 || appareil.na == appareil.nb) return false;
+    // On va d'une borne à l'autre sans passer par l'appareil. Un récepteur
+    // hors de tout circuit fermé est sur tous les chemins possibles : c'est
+    // donc l'appareil qui occupe la place du fil manquant.
+    std::vector<int> venu(c.net.nbNoeuds, -1), file{appareil.na};
+    std::vector<char> vu(c.net.nbNoeuds, 0);
+    vu[appareil.na] = 1;
+    for (std::size_t t = 0; t < file.size(); ++t)
+        for (int k = 0; k < (int)c.elems.size(); ++k) {
+            const Elem& e = c.elems[k];
+            if (e.kind == Kind::Fil || estVoltmetre(e) || (e.na != file[t] && e.nb != file[t])) continue;
+            const int m = (e.na == file[t]) ? e.nb : e.na;
+            if (vu[m]) continue;
+            vu[m] = 1;
+            venu[m] = k;
+            file.push_back(m);
+        }
+    if (!vu[appareil.nb]) return false;
+    for (int n = appareil.nb; n != appareil.na;) {
+        const Elem& e = c.elems[venu[n]];
+        if (e.circuit < 0 && estRecepteur(e.kind)) return true;
+        n = (e.na == n) ? e.nb : e.na;
+    }
+    return false;
 }
 
 } // namespace croc

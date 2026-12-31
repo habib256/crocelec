@@ -8,6 +8,8 @@
 #include "App.h"
 #include "Format.h"
 
+#include "imgui_internal.h"
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -377,7 +379,7 @@ Etiquette etiquette(const App& app, const Elem& e)
     switch (e.kind) {
     // Un appareil de mesure affiche toujours ce qu'il lit.
     case Kind::Voltmetre:   t.lignes.push_back(fmtTension(std::fabs(e.u))); break;
-    case Kind::Amperemetre: t.lignes.push_back(fmtIntensite(std::fabs(e.i))); break;
+    case Kind::Amperemetre: t.lignes.push_back(e.grillee ? "fusible fondu" : fmtIntensite(std::fabs(e.i))); break;
     case Kind::Multimetre:
         if (e.grillee)          t.lignes.push_back("fusible fondu");
         else if (e.depassement) t.lignes.push_back("1.  (dépassement)");
@@ -401,14 +403,33 @@ Etiquette etiquette(const App& app, const Elem& e)
     t.taille.y = ImGui::GetTextLineHeight() * (float)t.lignes.size();
 
     // Dipôle horizontal : étiquette posée au-dessus. Dipôle vertical : à
-    // gauche, sans jamais mordre sur le symbole.
+    // gauche. De l'autre côté si elle y cache moins de composants et de fils ;
+    // jamais du côté du bouton d'un interrupteur.
     const ImVec2 A = versEcran(app, e.a), B = versEcran(app, e.b);
     const ImVec2 centre = (A + B) * 0.5f;
     const float ecart = 22.0f * app.zoom + 4.0f;
-    if (std::fabs(B.y - A.y) > std::fabs(B.x - A.x))
-        t.pos = ImVec2(centre.x - ecart - t.taille.x, centre.y - t.taille.y * 0.5f);
-    else
-        t.pos = ImVec2(centre.x - t.taille.x * 0.5f, centre.y - ecart - t.taille.y);
+    const bool vertical = std::fabs(B.y - A.y) > std::fabs(B.x - A.x);
+    auto place = [&](bool autre) {
+        if (vertical) return ImVec2(autre ? centre.x + ecart : centre.x - ecart - t.taille.x, centre.y - t.taille.y * 0.5f);
+        return ImVec2(centre.x - t.taille.x * 0.5f, autre ? centre.y + ecart : centre.y - ecart - t.taille.y);
+    };
+    auto caches = [&](ImVec2 pos) {
+        int cout = 0;
+        const ImRect cadre(pos - ImVec2(4, 2), pos + t.taille + ImVec2(4, 2));
+        for (const Elem& x : app.circuit.elems) {
+            if (&x == &e) continue;
+            const ImVec2 a = versEcran(app, x.a), b = versEcran(app, x.b);
+            const float r = (x.kind == Kind::Fil) ? 1.0f : 10.0f * app.zoom;     // épaisseur du symbole
+            if (cadre.Overlaps(ImRect(ImMin(a, b) - ImVec2(r, r), ImMax(a, b) + ImVec2(r, r))))
+                cout += (x.kind == Kind::Fil) ? 1 : 10;
+        }
+        return cout;
+    };
+    t.pos = place(false);
+    if (e.kind != Kind::Interrupteur) {
+        const int cout = caches(t.pos);
+        if (cout > 0 && caches(place(true)) < cout) t.pos = place(true);
+    }
     return t;
 }
 
@@ -917,7 +938,7 @@ void panneauSchema(App& app)
                     app.recalculer();
                 }
             }
-            if (e.kind == Kind::Fusible && e.grillee && ImGui::MenuItem("Remplacer le fusible")) {
+            if ((e.kind == Kind::Fusible || e.kind == Kind::Amperemetre) && e.grillee && ImGui::MenuItem("Remplacer le fusible")) {
                 app.memoriser();
                 e.grillee = false;
                 app.recalculer();
@@ -1024,7 +1045,7 @@ void panneauSchema(App& app)
     // ── Nœuds ────────────────────────────────────────────────────────────
     if (app.reglages.afficherNoeuds) {
         for (int nd = 0; nd < app.circuit.net.nbNoeuds; ++nd) {
-            if (!app.circuit.estNoeudDeDerivation(nd)) continue;
+            if (!app.circuit.estJonction(nd)) continue;
             const ImVec2 p = versEcran(app, app.circuit.net.position[nd]);
             dl->AddCircleFilled(p, 5.0f * app.zoom, kColNoeud, 14);
         }
