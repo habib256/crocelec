@@ -68,6 +68,23 @@ const char* aideKind(Kind k)
     }
 }
 
+const char* nomComposant(Kind k, int variante)
+{
+    if (k == Kind::Interrupteur && variante == 1) return "Poussoir";
+    if (k == Kind::Interrupteur && variante == 2) return "Poussoir à ouverture";
+    if (k == Kind::Moteur) return variante == 1 ? "Moteur secteur" : "Moteur continu";
+    return nomKind(k);
+}
+
+const char* aideComposant(Kind k, int variante)
+{
+    if (k == Kind::Interrupteur && variante == 1) return "Le courant passe tant qu'on appuie sur son bouton, comme une sonnette.";
+    if (k == Kind::Interrupteur && variante == 2) return "Le courant est coupé tant qu'on appuie sur son bouton, comme la lampe du réfrigérateur.";
+    if (k == Kind::Moteur) return variante == 1 ? "Moteur de ventilateur ou de perceuse : il lui faut le courant alternatif du secteur."
+                                                : "Petit moteur à brancher sur une pile. Inverser la pile inverse son sens.";
+    return aideKind(k);
+}
+
 namespace {
 
 struct Materiau {
@@ -553,6 +570,29 @@ bool enSerieAvecUnRecepteur(const Circuit& c, int index)
         n = (e.na == n) ? e.nb : e.na;
     }
     return false;
+}
+
+std::vector<char> surSecteur(const Circuit& c)
+{
+    // Un même montage peut mêler les deux : on raisonne par îlot relié.
+    const int nb = c.net.nbNoeuds;
+    std::vector<int> ilot(nb);
+    for (int k = 0; k < nb; ++k) ilot[k] = k;
+    auto racine = [&](int x) {
+        while (ilot[x] != x) x = ilot[x] = ilot[ilot[x]];
+        return x;
+    };
+    for (const Elem& e : c.elems)
+        if (e.na >= 0 && e.nb >= 0) ilot[racine(e.na)] = racine(e.nb);
+    std::vector<char> prise(nb, 0), pile(nb, 0), rendu;
+    for (const Elem& e : c.elems) {
+        if (e.na < 0) continue;
+        if (e.kind == Kind::Prise) prise[racine(e.na)] = 1;
+        if (e.kind == Kind::Pile)  pile[racine(e.na)] = 1;
+    }
+    for (const Elem& e : c.elems)
+        rendu.push_back(e.na >= 0 && prise[racine(e.na)] && !pile[racine(e.na)]);
+    return rendu;
 }
 
 } // namespace croc

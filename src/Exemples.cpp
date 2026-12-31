@@ -291,7 +291,7 @@ void ventilateur(Circuit& c)
     c.ajouter(faire(Kind::Fil, {0, 2}, {0, 0}));
     c.ajouter(faire(Kind::Interrupteur, {0, 0}, {4, 0}));
     c.ajouter(faire(Kind::Fil, {4, 0}, {8, 0}));
-    c.ajouter(nomme(faire(Kind::Moteur, {8, 0}, {8, 6}, 1000.0), "Ventilateur"));
+    c.ajouter(nomme(faire(Kind::Moteur, {8, 0}, {8, 6}, 1000.0, 1.0), "Ventilateur"));
     c.ajouter(faire(Kind::Fil, {8, 6}, {0, 6}));
     c.ajouter(faire(Kind::Fil, {0, 6}, {0, 4}));
 }

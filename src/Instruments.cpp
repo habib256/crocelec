@@ -1,10 +1,5 @@
-// Instruments.cpp — face avant du multimètre, tableau de relevés, tracé U(I),
+// Instruments.cpp — panneau du multimètre, tableau de relevés, tracé U(I),
 // wattmètre et compteur d'énergie.
-//
-// Le multimètre est le chapitre 4e ch.7 à lui tout seul : bornes, sélecteur,
-// calibres, affichage « 1. » de dépassement, et les erreurs de branchement qui
-// font fondre le fusible. On ne simplifie rien ici — c'est précisément ce que
-// l'élève doit apprendre à manœuvrer.
 #include "App.h"
 #include "Format.h"
 
@@ -37,61 +32,13 @@ bool saisieAuDoigt()
 }
 #endif
 
-struct Calibre {
-    double pleineEchelle;   // en unités SI
-    const char* etiquette;
-};
-
-const Calibre kCalibresTension[]   = {{2, "2 V"}, {20, "20 V"}, {200, "200 V"}, {1000, "1000 V"}};
-const Calibre kCalibresIntensite[] = {{0.002, "2 mA"}, {0.02, "20 mA"}, {0.2, "200 mA"}, {10, "10 A"}};
-const Calibre kCalibresResistance[] = {{200, "200"}, {2000, "2 k"}, {20000, "20 k"}, {2000000, "2 M"}};
-
-// Un afficheur 3½ digits montre 1999 points : la résolution vaut donc le
-// calibre divisé par 2000, et c'est elle qui fixe le nombre de décimales.
-int decimalesPourCalibre(double calibre)
-{
-    if (calibre <= 0) return 2;
-    const int d = (int)std::floor(std::log10(2000.0 / calibre));
-    return std::clamp(d, 0, 3);
-}
-
-std::string uniteDuMode(const Elem& e)
-{
-    switch (e.mode) {
-    case ModeMultimetre::Tension:   return e.calibre < 1.0 ? "mV" : "V";
-    case ModeMultimetre::Intensite: return e.calibre < 1.0 ? "mA" : "A";
-    default:                        return e.calibre >= 1000 ? (std::string("k") + kOhm) : kOhm;
-    }
-}
-
-// Ce que montre l'écran : la valeur ramenée à l'unité du calibre, ou « 1. »
-// quand elle déborde — exactement l'indication du TP.
-std::string afficheur(const Elem& e)
-{
-    if (e.grillee) return "---";
-    if (e.depassement) return "1.";
-
-    double valeur = e.lecture;
-    double calibre = e.calibre;
-    if (e.mode == ModeMultimetre::Intensite && e.calibre < 1.0) { valeur *= 1000.0; calibre *= 1000.0; }
-    if (e.mode == ModeMultimetre::Tension && e.calibre < 1.0)   { valeur *= 1000.0; calibre *= 1000.0; }
-    if (e.mode == ModeMultimetre::Resistance && e.calibre >= 1000) { valeur /= 1000.0; calibre /= 1000.0; }
-
-    char buf[64];
-    std::snprintf(buf, sizeof buf, "%.*f", decimalesPourCalibre(calibre), valeur);
-    std::string s(buf);
-    for (char& c : s)
-        if (c == '.') c = ',';
-    return s;
-}
-
 int premierMultimetre(const App& app)
 {
     if (app.selection >= 0 && app.selection < (int)app.circuit.elems.size() &&
-        app.circuit.elems[app.selection].kind == Kind::Multimetre)
+        estAppareil(app.circuit.elems[app.selection].kind))
         return app.selection;
     for (int k = 0; k < (int)app.circuit.elems.size(); ++k)
-        if (app.circuit.elems[k].kind == Kind::Multimetre) return k;
+        if (estAppareil(app.circuit.elems[k].kind)) return k;
     return -1;
 }
 
@@ -139,103 +86,18 @@ void panneauMultimetre(App& app)
     const int index = premierMultimetre(app);
     if (index < 0) {
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("Aucun multimètre dans le montage. Prends-le dans la barre et branche-le : "
+        ImGui::TextDisabled("Aucun appareil de mesure dans le montage. Prends-en un dans la barre et branche-le : "
                             "en dérivation pour mesurer une tension, en série pour mesurer une intensité.");
         ImGui::PopTextWrapPos();
         ImGui::End();
         return;
     }
 
+    const Circuit avant = app.circuit;
     Elem& mm = app.circuit.elems[index];
-    bool change = false;
-
-    // ── Afficheur ────────────────────────────────────────────────────────
-    const std::string lecture = afficheur(mm);
-    const std::string unite = uniteDuMode(mm);
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.85f, 0.89f, 0.83f, 1.0f));
-    ImGui::BeginChild("ecran", ImVec2(-1, ImGui::GetTextLineHeight() * 3.2f), ImGuiChildFlags_Borders);
-    ImGui::PushFont(nullptr, ImGui::GetFontSize() * 2.0f);
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.09f, 0.14f, 0.11f, 1.0f));
-    ImGui::Text("%s %s", lecture.c_str(), unite.c_str());
-    ImGui::PopStyleColor();
-    ImGui::PopFont();
-    if (mm.depassement)
-        ImGui::TextColored(kRouge, "Dépassement : passe au calibre supérieur.");
-    else if (mm.grillee)
-        ImGui::TextColored(kRouge, "Fusible fondu.");
-    else
-        ImGui::TextDisabled("%s — calibre %s", mm.nom.c_str(),
-                            mm.mode == ModeMultimetre::Tension     ? "tension"
-                            : mm.mode == ModeMultimetre::Intensite ? "intensité"
-                                                                   : "résistance");
-    ImGui::EndChild();
-    ImGui::PopStyleColor();
-
-    if (mm.grillee) {
-        if (ImGui::Button("Remplacer le fusible")) { mm.grillee = false; change = true; }
-        ImGui::SameLine();
-        ImGui::TextDisabled("puis vérifie le branchement avant de rallumer.");
-    }
-
-    ImGui::Separator();
-
-    // ── Bornes ───────────────────────────────────────────────────────────
-    ImGui::Text("Cordons");
-    ImGui::TextDisabled("Noir : toujours sur COM.");
-    ImGui::Text("Rouge :");
-    ImGui::SameLine();
-    int borne = (int)mm.borne;
-    if (ImGui::RadioButton("V / ohm / mA", &borne, 0)) { mm.borne = BorneMultimetre::VOhm; change = true; }
-    ImGui::SameLine();
-    if (ImGui::RadioButton("10 A", &borne, 1)) { mm.borne = BorneMultimetre::DixAmperes; change = true; }
-
-    ImGui::Separator();
-
-    // ── Sélecteur ────────────────────────────────────────────────────────
-    ImGui::Text("Sélecteur");
-    int mode = (int)mm.mode;
-    if (ImGui::RadioButton("Tension (V)", &mode, 0)) { mm.mode = ModeMultimetre::Tension; mm.calibre = 20; change = true; }
-    ImGui::SameLine();
-    if (ImGui::RadioButton("Intensité (A)", &mode, 1)) { mm.mode = ModeMultimetre::Intensite; mm.calibre = 10; change = true; }
-    ImGui::SameLine();
-    if (ImGui::RadioButton("Résistance", &mode, 2)) { mm.mode = ModeMultimetre::Resistance; mm.calibre = 2000; change = true; }
-
-    ImGui::Spacing();
-    ImGui::Text("Calibre");
-    const Calibre* calibres = kCalibresTension;
-    int nbCalibres = 4;
-    if (mm.mode == ModeMultimetre::Intensite)  calibres = kCalibresIntensite;
-    if (mm.mode == ModeMultimetre::Resistance) calibres = kCalibresResistance;
-
-    for (int k = 0; k < nbCalibres; ++k) {
-        if (k) ImGui::SameLine();
-        const bool actif = std::fabs(mm.calibre - calibres[k].pleineEchelle) < 1e-9;
-        if (actif) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        std::string libelle = calibres[k].etiquette;
-        if (mm.mode == ModeMultimetre::Resistance) libelle += kOhm;
-        if (ImGui::Button(libelle.c_str())) { mm.calibre = calibres[k].pleineEchelle; change = true; }
-        if (actif) ImGui::PopStyleColor();
-    }
-
-    ImGui::Separator();
-    ImGui::PushTextWrapPos(0.0f);
-    switch (mm.mode) {
-    case ModeMultimetre::Tension:
-        ImGui::TextDisabled("Voltmètre : se branche EN DÉRIVATION, aux bornes du dipôle.");
-        break;
-    case ModeMultimetre::Intensite:
-        ImGui::TextDisabled("Ampèremètre : se branche EN SÉRIE, dans la boucle. Jamais en dérivation : "
-                            "il court-circuiterait le dipôle et le fusible fondrait.");
-        break;
-    case ModeMultimetre::Resistance:
-        ImGui::TextDisabled("Ohmmètre : se branche HORS CIRCUIT, sur le composant seul, courant coupé.");
-        break;
-    }
-    ImGui::TextDisabled("Commence toujours par le plus grand calibre, puis affine.");
-    ImGui::PopTextWrapPos();
-
-    if (change) {
-        app.selection = index;
+    ImGui::Text("%s", mm.nom.c_str());
+    if (reglerMultimetre(mm)) {
+        app.memoriser(avant);
         app.recalculer();
     }
     ImGui::End();

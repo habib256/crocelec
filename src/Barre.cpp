@@ -24,6 +24,7 @@ const ImU32 kEncre  = IM_COL32(20, 20, 20, 255);
 struct Entree {
     Kind kind;
     int  niveau;      // 6 = 6e … 3 = 3e : première classe où le composant sert
+    int  variante = 0;
 };
 
 struct Famille {
@@ -38,10 +39,10 @@ const std::vector<Famille>& familles()
 {
     static const std::vector<Famille> f = {
         {"Alimentations",                true,  {{Kind::Pile, 6}, {Kind::Prise, 3}}},
-        {"Interrupteurs",                false, {{Kind::Interrupteur, 6}}},
+        {"Interrupteurs",                false, {{Kind::Interrupteur, 6}, {Kind::Interrupteur, 6, 1}, {Kind::Interrupteur, 6, 2}}},
         {"Composants d'entrée",          false, {{Kind::Fusible, 6}, {Kind::Materiau, 6}}},
         {"Composants passifs",           true,  {{Kind::Resistance, 4}}},
-        {"Sorties électromagnétiques",   true,  {{Kind::Moteur, 5}}},
+        {"Sorties électromagnétiques",   true,  {{Kind::Moteur, 5}, {Kind::Moteur, 3, 1}}},
         {"Sorties lumineuses",           true,  {{Kind::Lampe, 6}, {Kind::Del, 5}}},
         {"Appareils de mesure",          true,  {{Kind::Voltmetre, 4}, {Kind::Amperemetre, 4}, {Kind::Multimetre, 4}}},
     };
@@ -50,7 +51,7 @@ const std::vector<Famille>& familles()
 
 bool visible(const App& app, const Entree& e)
 {
-    // Le Multimètre se règle dans son panneau, absent du mode simple.
+    // En mode simple, voltmètre et ampèremètre suffisent.
     if (app.reglages.modeSimple && e.kind == Kind::Multimetre) return false;
     // Un élève de 4e voit aussi ce qui a servi en 6e et en 5e.
     return app.reglages.niveau == 0 || e.niveau >= app.reglages.niveau;
@@ -72,14 +73,16 @@ bool boutonRelief(const char* id, float cote, bool enfonce)
     return clic;
 }
 
-void icone(Kind kind, bool vertical)
+void icone(Kind kind, bool vertical, int variante = 0)
 {
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
     const float demi = (b.x - a.x) * 0.5f - 5.0f;
     Elem e;
     e.kind = kind;
+    e.valeur2 = variante;
     e.ferme = false;
+    e.ferme = fermeAuRepos(e);
     if (kind == Kind::Lampe) { e.allume = true; e.u = e.valeur = 1.0; }   // éclat normal
     ImVec2 A(c.x - demi, c.y), B(c.x + demi, c.y);
     if (vertical) {
@@ -89,7 +92,13 @@ void icone(Kind kind, bool vertical)
     }
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(ImVec2(a.x + 3, a.y + 3), ImVec2(b.x - 3, b.y - 3), true);
-    dessineSymbole(dl, e, A, B, demi / 19.0f, kEncre);
+    if (kind == Kind::Multimetre) {        // le boîtier : son symbole serait celui du voltmètre
+        const float l = demi * 1.2f;
+        dl->AddLine(A, B, kEncre, 1.6f);
+        dessineMultimetre(dl, e, ImVec2(c.x - l * 0.5f, c.y - l * 0.5f * kHauteurMultimetre), l, kEncre);
+    } else {
+        dessineSymbole(dl, e, A, B, demi / 19.0f, kEncre);
+    }
     dl->PopClipRect();
 }
 
@@ -196,13 +205,13 @@ void barreOutils(App& app)
                                               [&](const Entree& e) { return visible(app, e); });
             if (premier == f.entrees.end()) continue;
             if (boutonRelief(f.nom, cote, app.familleOuverte == k)) app.familleOuverte = k;
-            icone(premier->kind, f.vertical);
+            icone(premier->kind, f.vertical, premier->variante);
             aide(app, f.nom, "clique pour voir les composants, ou glisse celui-ci sur le plan de travail.");
             // Le glisser commence quand le pointeur quitte le bouton enfoncé.
             if (ImGui::IsItemActive() &&
                 !ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax())) {
                 app.familleOuverte = k;
-                app.prendre(premier->kind, f.vertical);
+                app.prendre(premier->kind, f.vertical, premier->variante);
                 ImGui::ClearActiveID();
             }
             ImGui::SameLine();
@@ -236,23 +245,23 @@ void barreOutils(App& app)
         for (const Entree& e : f.entrees) {
             if (!visible(app, e)) continue;
             for (bool vertical : {false, true}) {
-                ImGui::PushID((int)e.kind * 2 + (vertical ? 1 : 0));
-                boutonRelief("composant", cote, app.enMain == e.kind && app.enMainVertical == vertical);
+                ImGui::PushID((int)e.kind * 10 + e.variante * 2 + (vertical ? 1 : 0));
+                boutonRelief("composant", cote, app.enMain == e.kind && app.enMainVariante == e.variante && app.enMainVertical == vertical);
                 // Pris dès l'appui : on peut glisser, ou lâcher puis cliquer
                 // sur le plan de travail (plus facile au doigt).
                 if (ImGui::IsItemActivated()) {
-                    app.prendre(e.kind, vertical);
+                    app.prendre(e.kind, vertical, e.variante);
                     ImGui::ClearActiveID();
                 }
-                icone(e.kind, vertical);
-                aide(app, nomKind(e.kind), aideKind(e.kind));
+                icone(e.kind, vertical, e.variante);
+                aide(app, nomComposant(e.kind, e.variante), aideComposant(e.kind, e.variante));
                 ImGui::PopID();
                 ImGui::SameLine();
             }
             // Le nom à côté du symbole : c'est en le lisant qu'on l'apprend.
             ImGui::SameLine(0.0f, 6.0f);
             ImGui::SetCursorPosY((hauteur - ImGui::GetTextLineHeight()) * 0.5f);
-            ImGui::TextUnformatted(nomKind(e.kind));
+            ImGui::TextUnformatted(nomComposant(e.kind, e.variante));
             ImGui::SameLine(0.0f, 18.0f);
             ImGui::SetCursorPosY(5.0f);
         }

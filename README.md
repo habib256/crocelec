@@ -71,7 +71,8 @@ Restent à saisir, faute du schéma exact du cours : le circuit mixte du TP
   sont dessinés par le code, rien n'est repris du logiciel d'origine.
 - **Mêmes gestes** : glisser une icône (ou la cliquer puis cliquer le plan de
   travail) ; cliquer une extrémité pour dérouler un fil, ou le tirer ; cliquer la
-  valeur d'un composant pour la changer ; cliquer le bouton sous l'interrupteur ;
+  valeur d'un composant pour la changer ; cliquer le bouton sous l'interrupteur,
+  ou garder appuyé celui d'un **poussoir** (à fermeture ou à ouverture) ;
   effacer au **crocodile**, qui répare d'abord un composant grillé ; bulle
   verte U / I au survol. R tourne, Ctrl+Z annule, Ctrl+C / X / V copient.
 - **Deux modes** (menu Options) : **simple (élève)**, actif au démarrage — gros
@@ -83,13 +84,20 @@ Restent à saisir, faute du schéma exact du cours : le circuit mixte du TP
 - **Solveur** : analyse nodale modifiée, régime continu, permanent (aucun bouton
   « lancer »). Lampe **non ohmique** (sa résistance monte avec la température),
   DEL à tension de seuil, court-circuit calculé au lieu de faire échouer le calcul.
+- **Moteur** : il tourne sur lui-même, d'autant plus vite que la tension est
+  grande, et une flèche courbe montre son sens de rotation. Inverser la pile
+  inverse ce sens. Deux sortes, dans la barre et dans ses réglages : à courant continu
+  (sur le secteur, il vibre sans tourner) ou pour le secteur, comme celui d'un
+  ventilateur, qui tourne toujours dans le même sens.
 - **Lampe** : son éclat suit la tension reçue, de la lueur (sous-tension) à
   l'éblouissement (surtension) ; au-delà de 1,4 fois sa tension nominale elle
   grille, et le message compare tension reçue et tension prévue.
 - **Panneau Lois** : unicité de l'intensité en série, additivité des tensions,
   loi des nœuds, unicité de la tension en dérivation, loi d'Ohm — énoncées et
   vérifiées sur le montage de l'élève.
-- **Multimètre** (4e ch.7) : bornes COM / V·Ω·mA / 10 A, sélecteur V–A–Ω,
+- **Multimètre** (4e ch.7) : le schéma garde les symboles normalisés ; un clic
+  sur un voltmètre ou un ampèremètre ouvre le multimètre correspondant, dont on
+  tourne le sélecteur. Le composant Multimètre a toutes les fonctions. Bornes COM / V·Ω·mA / 10 A, sélecteur V–A–Ω,
   calibres 2 / 20 / 200 / 1000 V, 2 / 20 / 200 mA et 10 A, affichage **« 1. »**
   au dépassement. L'impédance suit la **borne**, pas le sélecteur : cordon rouge
   sur 10 A en dérivation, et le **fusible fond** avec l'explication. L'ohmmètre
@@ -129,7 +137,8 @@ src/Solver.*      MNA + point fixe pour la lampe et la DEL + résolution LU
 src/Schematic.cpp canevas : symboles normalisés, courant animé, édition
 src/Barre.cpp     barre d'icônes par familles, barre d'état, crocodile
 src/Panels.cpp    Propriétés, Mesures, Lois, Journal, Bibliothèque
-src/Instruments.* multimètre, tableau de relevés, tracé U = f(I)
+src/Multimetre.*  multimètre : boîtier, écran, sélecteur, bornes
+src/Instruments.* tableau de relevés, tracé U = f(I)
 src/Exemples.cpp  montages du cours livrés avec le logiciel
 src/Format.*      écriture française des grandeurs (virgule, mA, kΩ)
 src/Serialize.*   fichiers .croc

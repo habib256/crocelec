@@ -51,6 +51,16 @@ constexpr double kSurtensionLampe = 1.4; // une lampe grille au-delà de 1,4 foi
 // grillée, 1 = éclat normal, moins = sous-tension, plus = surtension.
 double eclatLampe(const Elem& e);
 
+// Moteur : vitesse à l'écran en tours par seconde, positive dans le sens des
+// aiguilles d'une montre (courant entrant par la borne a), 0 à l'arrêt. Elle
+// suit la tension reçue. Un moteur pour le secteur ne tourne qu'en alternatif,
+// toujours dans le même sens ; un moteur à courant continu, qu'en continu.
+double vitesseMoteur(const Elem& e, bool alternatif);
+
+// Alimenté, mais pas par le courant qui lui convient : à courant continu sur
+// le secteur il vibre sur place, pour le secteur sur une pile il reste immobile.
+bool moteurInadapte(const Elem& e, bool alternatif);
+
 // Résistance d'une lampe à la puissance dissipée donnée. Sortie du modèle :
 // à froid elle vaut le quart de sa résistance nominale, ce qui reproduit
 // l'appel de courant à l'allumage et la courbure de la caractéristique.

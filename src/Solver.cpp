@@ -22,6 +22,27 @@ double resistanceLampe(double tensionNom, double puissanceNom, double puissance)
     return rNom / (1.0 + k) * (1.0 + k * x);
 }
 
+namespace {
+// Trop peu de tension : les frottements l'empêchent de démarrer.
+bool moteurAlimente(const Elem& e)
+{
+    return e.kind == Kind::Moteur && std::fabs(e.u) >= 0.3 && std::fabs(e.i) >= 1e-5;
+}
+} // namespace
+
+bool moteurInadapte(const Elem& e, bool alternatif)
+{
+    return moteurAlimente(e) && moteurSecteur(e) != alternatif;
+}
+
+double vitesseMoteur(const Elem& e, bool alternatif)
+{
+    if (!moteurAlimente(e) || moteurInadapte(e, alternatif)) return 0.0;
+    // 1 tour/s sous 6 V ; bornée, sinon l'œil ne voit plus le sens.
+    const double vitesse = std::clamp(std::fabs(e.u) / 6.0, 0.15, 2.0);
+    return (alternatif || e.i > 0) ? vitesse : -vitesse;
+}
+
 double eclatLampe(const Elem& e)
 {
     if (e.kind != Kind::Lampe || e.grillee || !e.allume || e.valeur <= 0) return 0.0;

@@ -73,6 +73,7 @@ struct App {
 
     // Composant pris dans la barre, en attente d'être posé (COUNT : aucun).
     Kind enMain = Kind::COUNT;
+    int  enMainVariante = 0;        // poussoir, moteur pour le secteur…
     bool enMainVertical = false;
     int  familleOuverte = 0;
     bool demanderValeur = false;    // ouvrir la fenêtre de réglage du composant choisi
@@ -86,6 +87,7 @@ struct App {
     Pt   traceFin;
 
     double tempsAnim = 0.0;   // horloge de l'animation du courant
+    bool   moteurTourne = false;   // au moins un : l'image doit être redessinée
     bool   pause = false;     // fige le mouvement du courant et le compteur
 
     std::vector<Releve> releves;
@@ -118,7 +120,8 @@ struct App {
     int  indiceSuivi();        // récepteur étudié ; régler la pile ne le change pas (-1 : aucun)
     void relever();            // fige une ligne de mesures sur ce récepteur
     void avancerCompteur(double dtReel);
-    void prendre(Kind k, bool vertical);
+    void tournerMoteurs(double dtReel);
+    void prendre(Kind k, bool vertical, int variante = 0);
     void lacher();             // repose le composant en main, abandonne le fil
     void nouveau();
     void supprimerSelection();
@@ -134,6 +137,14 @@ void barreOutils(App& app);
 void barreEtat(App& app);
 void dessineCrocodile(ImDrawList* dl, ImVec2 centre, float rayon, bool mord);
 void dessineSymbole(ImDrawList* dl, const Elem& e, ImVec2 A, ImVec2 B, float zoom, ImU32 col);
+
+// Multimètre (Multimetre.cpp) : dessiné comme le vrai, `coin` en haut à gauche.
+// Sert au voltmètre, à l'ampèremètre et au multimètre.
+Elem vueMultimetre(const Elem& e);              // l'appareil vu comme un multimètre réglé
+constexpr float kHauteurMultimetre = 1.5f;      // hauteur / largeur du boîtier
+void dessineMultimetre(ImDrawList* dl, const Elem& e, ImVec2 coin, float largeur, ImU32 contour, int cran = -1);
+bool reglerMultimetre(Elem& e);                 // face avant en grand ; vrai si un réglage a changé
+std::string lectureMultimetre(const Elem& e);   // ce qu'affiche l'écran, avec l'unité
 
 // Panneaux (Schematic.cpp, Panels.cpp, Instruments.cpp)
 void panneauSchema(App& app);

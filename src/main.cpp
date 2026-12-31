@@ -154,6 +154,7 @@ void contenuAide()
         {"Effacer",            "Clique le crocodile, puis ce que tu veux effacer. Échap pour le reposer."},
         {"Changer une valeur", "Clique la valeur écrite à côté du composant."},
         {"Interrupteur",       "Clique le bouton dessiné sous l'interrupteur."},
+        {"Poussoir",           "Garde son bouton rouge appuyé : il revient quand tu le lâches."},
         {"Insérer",            "Lâche un composant sur un fil : il se branche en série."},
         {"Déplacer",           "Glisse un composant : ses fils le suivent."},
         {"Mesurer",            "Laisse le pointeur sur un composant : une bulle verte donne U et I."},
@@ -312,7 +313,7 @@ int main(int, char**)
             lAvant = l;
             hAvant = h;
             if (evenement) actifJusqua = t + 0.6;
-            const bool anime = !app.pause && (app.compteurEnMarche ||
+            const bool anime = !app.pause && (app.compteurEnMarche || app.moteurTourne ||
                                               (app.reglages.animerCourant && app.diag.boucleFermee));
             const double attente = (t < actifJusqua ? 0.0 : anime ? 0.030 : 0.5) - (t - derniere);
             if (attente > 0.0) {
@@ -335,6 +336,7 @@ int main(int, char**)
 
         if (!app.pause) app.tempsAnim += ImGui::GetIO().DeltaTime;
         app.avancerCompteur(ImGui::GetIO().DeltaTime);
+        app.tournerMoteurs(ImGui::GetIO().DeltaTime);
 
         const ImGuiID dockspace = ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
         if (!dispositionFaite) {

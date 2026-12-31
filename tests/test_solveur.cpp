@@ -512,6 +512,75 @@ int main()
                 1.80, 0.01, "V");
     }
 
+    // ── Calibre d'un voltmètre : automatique, puis choisi par l'élève ────
+    {
+        Circuit c, relu;
+        std::string erreur;
+        construire("Loi d'Ohm", c);
+        for (Elem& e : c.elems)
+            if (e.kind == Kind::Voltmetre) {
+                verifieVrai("Voltmetre pose : calibre automatique", calibreChoisi(e), false);
+                e.mode = ModeMultimetre::Intensite;
+                e.calibre = 2.0;
+            }
+        verifieVrai("Calibre de voltmetre conserve dans le fichier",
+                    depuisTexte(relu, versTexte(c), erreur) && calibreChoisi(*premier(relu, Kind::Voltmetre)) &&
+                    premier(relu, Kind::Voltmetre)->calibre == 2.0, true);
+        resoudre(c);
+        resoudre(relu);
+        verifieVrai("Le calibre ne change pas la mesure",
+                    std::fabs(premier(c, Kind::Voltmetre)->u) == std::fabs(premier(relu, Kind::Voltmetre)->u) &&
+                    estVoltmetre(*premier(relu, Kind::Voltmetre)), true);
+    }
+
+    // ── Boutons poussoirs ────────────────────────────────────────────────
+    for (double sorte : {1.0, 2.0}) {
+        Circuit c, relu;
+        std::string erreur;
+        construire("Circuit simple", c);
+        for (Elem& e : c.elems)
+            if (e.kind == Kind::Interrupteur) { e.valeur2 = sorte; e.ferme = fermeAuRepos(e); }
+        const std::string nom = nomComposant(Kind::Interrupteur, (int)sorte);
+        resoudre(c);
+        verifieVrai(nom + " au repos : la lampe brille", premier(c, Kind::Lampe)->allume, sorte == 2.0);
+        for (Elem& e : c.elems) if (e.kind == Kind::Interrupteur) e.ferme = !e.ferme;
+        resoudre(c);
+        verifieVrai(nom + " appuye : la lampe brille", premier(c, Kind::Lampe)->allume, sorte == 1.0);
+        verifieVrai(nom + " enregistre pendant l'appui : rouvert au repos",
+                    depuisTexte(relu, versTexte(c), erreur) &&
+                    premier(relu, Kind::Interrupteur)->ferme == (sorte == 2.0), true);
+    }
+
+    // ── Moteur : sens et vitesse de rotation ─────────────────────────────
+    {
+        auto tours = [&](Kind source, double tension, bool inverse, double secteur = 0.0) {
+            Circuit c;
+            Elem g = faire(source, {0, 4}, {0, 0}, tension, source == Kind::Prise ? 16.0 : 0.0);
+            if (inverse) std::swap(g.a, g.b);
+            c.ajouter(g);
+            c.ajouter(faire(Kind::Fil, {0, 0}, {6, 0}));
+            c.ajouter(faire(Kind::Moteur, {6, 0}, {6, 4}, 20.0, secteur));
+            c.ajouter(faire(Kind::Fil, {6, 4}, {0, 4}));
+            resoudre(c);
+            return vitesseMoteur(c.elems[2], surSecteur(c)[2]);
+        };
+        verifie("Moteur sous 6 V : sens horaire", tours(Kind::Pile, 6.0, false), 1.0, 0.01, "tr/s");
+        verifie("Pile inversee : sens contraire", tours(Kind::Pile, 6.0, true), -1.0, 0.01, "tr/s");
+        verifie("Moteur sous 3 V : deux fois moins vite", tours(Kind::Pile, 3.0, false), 0.5, 0.01, "tr/s");
+        verifie("Moteur sous 0,1 V : a l'arret", tours(Kind::Pile, 0.1, false), 0.0, 1e-9, "tr/s");
+        verifieVrai("Sur le secteur, le sens ne depend pas du branchement",
+                    tours(Kind::Prise, 230.0, false, 1.0) == tours(Kind::Prise, 230.0, true, 1.0) &&
+                    tours(Kind::Prise, 230.0, false, 1.0) > 0, true);
+        verifie("Moteur a courant continu sur le secteur : ne tourne pas", tours(Kind::Prise, 230.0, false), 0.0, 1e-9, "tr/s");
+        verifie("Moteur de ventilateur sur une pile : ne tourne pas", tours(Kind::Pile, 9.0, false, 1.0), 0.0, 1e-9, "tr/s");
+        Circuit v;
+        construire("Ventilateur", v);
+        resoudre(v);
+        for (size_t k = 0; k < v.elems.size(); ++k)
+            if (v.elems[k].kind == Kind::Moteur)
+                verifieVrai("Le ventilateur de la bibliotheque tourne", vitesseMoteur(v.elems[k], surSecteur(v)[k]) > 0, true);
+    }
+
     // ── Lampe : l'éclat suit la tension reçue, jusqu'à griller ───────────
     {
         std::printf("\nLampe 6 V sous une tension croissante\n");

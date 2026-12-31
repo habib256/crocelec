@@ -54,6 +54,12 @@ inline bool estRecepteur(Kind k)
            k == Kind::Del || k == Kind::Materiau;
 }
 
+// Appareils de mesure : un clic sur leur symbole ouvre un multimètre.
+inline bool estAppareil(Kind k)
+{
+    return k == Kind::Voltmetre || k == Kind::Amperemetre || k == Kind::Multimetre;
+}
+
 // Matériaux du test conducteur / isolant (6e ch.13). L'indice est rangé dans
 // Elem::valeur, ce qui garde le format de fichier inchangé.
 int         nbMateriaux();
@@ -85,7 +91,8 @@ struct Elem {
     // Paramètres. Le sens de chaque champ dépend du dipôle :
     //   Pile         valeur = f.é.m. E (V)      valeur2 = résistance interne r
     //   Resistance   valeur = R (Ω)
-    //   Moteur       valeur = R (Ω)
+    //   Interrupteur valeur2 = 1 : poussoir, 2 : poussoir à ouverture, 0 : à bascule
+    //   Moteur       valeur = R (Ω)            valeur2 = 1 : moteur pour le secteur, 0 : courant continu
     //   Lampe        valeur = tension nominale  valeur2 = puissance nominale
     //   Del          valeur = tension de seuil  valeur2 = intensité maximale
     //   Prise        valeur = tension (V)       valeur2 = calibre du disjoncteur (A)
@@ -100,6 +107,9 @@ struct Elem {
     // Multimètre : réglages de la face avant et état de l'afficheur.
     ModeMultimetre  mode  = ModeMultimetre::Tension;
     BorneMultimetre borne = BorneMultimetre::VOhm;
+    // Voltmètre et ampèremètre n'ont qu'une fonction : pour eux, `mode` à
+    // Intensite veut dire « calibre choisi par l'élève ». À Tension, comme dans
+    // les anciens fichiers, l'appareil prend de lui-même le calibre adapté.
     double calibre     = 20.0;    // pleine échelle, dans l'unité du mode
     double lecture     = 0.0;     // ce que montre l'afficheur (rempli au calcul)
     bool   depassement = false;   // « 1. » : la mesure dépasse le calibre
@@ -111,9 +121,34 @@ struct Elem {
     double rEff = 0;        // résistance réellement retenue (lampe : elle varie)
     bool   allume = false;  // lampe/DEL qui éclaire
 
+    double angle = 0;       // moteur : position du rotor à l'écran (radians)
+
     int na = -1, nb = -1;   // nœuds attribués par la netlist
     int circuit = -1;       // circuit fermé dont il fait partie, -1 : aucun
 };
+
+// Nom et aide précis : un moteur et un interrupteur existent en plusieurs
+// variantes, rangées dans Elem::valeur2.
+const char* nomComposant(Kind k, int variante);
+const char* aideComposant(Kind k, int variante);
+inline int variante(const Elem& e)
+{
+    return (e.kind == Kind::Interrupteur || e.kind == Kind::Moteur) ? (int)(e.valeur2 + 0.5) : 0;
+}
+
+// Bouton poussoir : il revient tout seul quand on le lâche. Ouvert au repos,
+// ou fermé pour le poussoir à ouverture.
+inline bool estPoussoir(const Elem& e) { return e.kind == Kind::Interrupteur && variante(e) > 0; }
+inline bool fermeAuRepos(const Elem& e) { return estPoussoir(e) ? variante(e) == 2 : e.ferme; }
+
+// Moteur prévu pour le courant alternatif du secteur (ventilateur, perceuse).
+inline bool moteurSecteur(const Elem& e) { return e.kind == Kind::Moteur && e.valeur2 > 0.5; }
+
+// Voltmètre ou ampèremètre dont l'élève a réglé le calibre.
+inline bool calibreChoisi(const Elem& e)
+{
+    return (e.kind == Kind::Voltmetre || e.kind == Kind::Amperemetre) && e.mode != ModeMultimetre::Tension;
+}
 
 // Voltmètre, ou multimètre réglé en voltmètre ou en ohmmètre : il ne laisse
 // presque rien passer, et ne compte donc pas comme une branche du circuit.
@@ -175,6 +210,10 @@ int poser(Circuit& c, const Elem& e);
 
 // Extrémités qui ne touchent rien : ce que l'élève a oublié de relier.
 std::vector<Pt> extremitesLibres(const Circuit& c);
+
+// Un drapeau par dipôle : vrai s'il est alimenté par une prise (courant
+// alternatif), faux s'il l'est par une pile.
+std::vector<char> surSecteur(const Circuit& c);
 
 // Vrai si l'appareil n'est relié au reste qu'à travers un récepteur : un
 // voltmètre placé ainsi est en série avec lui, et l'empêche de fonctionner.

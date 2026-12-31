@@ -51,7 +51,7 @@ void App::refaire()
 std::string App::conseil() const
 {
     if (enMain != Kind::COUNT)
-        return std::string(nomKind(enMain)) + " : clique sur le plan de travail pour le poser. R pour tourner, Échap pour abandonner.";
+        return std::string(nomComposant(enMain, enMainVariante)) + " : clique sur le plan de travail pour le poser. R pour tourner, Échap pour abandonner.";
     if (trace && bobine) return "Clique l'extrémité à relier. Échap pour abandonner le fil.";
     if (outil == Outil::Gomme) return "Clique ce que tu veux effacer ; un composant grillé est d'abord réparé. Reclique le crocodile pour le reposer.";
     if (circuit.elems.empty()) return "Glisse une pile depuis la barre du haut pour commencer.";
@@ -64,7 +64,7 @@ std::string App::conseil() const
         if (e.kind == Kind::Lampe || e.kind == Kind::Moteur || e.kind == Kind::Del || e.kind == Kind::Resistance)
             recepteur = true;
         if (e.grillee && !detruit) detruit = &e;
-        if (e.kind == Kind::Interrupteur && !e.ferme && !ouvert) ouvert = &e;
+        if (e.kind == Kind::Interrupteur && !e.ferme && !ouvert && variante(e) != 2) ouvert = &e;
     }
     if (diag.courtCircuit) return "Court-circuit : un fil relie directement les deux bornes du générateur.";
     if (!diag.branchement.empty()) return diag.branchement;
@@ -74,7 +74,16 @@ std::string App::conseil() const
     const int libres = (int)extremitesLibres(circuit).size();
     if (libres == 1) return "Il reste une borne à relier (rond rouge) : clique dessus pour dérouler un fil.";
     if (libres > 1) return "Il reste " + std::to_string(libres) + " bornes à relier (ronds rouges) : clique l'une, puis l'autre.";
-    if (!diag.boucleFermee && ouvert) return "Le circuit est ouvert : clique le bouton de " + ouvert->nom + " pour le fermer.";
+    if (!diag.boucleFermee && ouvert)
+        return estPoussoir(*ouvert) ? "Le circuit est ouvert : garde le bouton de " + ouvert->nom + " appuyé pour le fermer."
+                                    : "Le circuit est ouvert : clique le bouton de " + ouvert->nom + " pour le fermer.";
+    const std::vector<char> secteur = surSecteur(circuit);
+    for (size_t k = 0; k < circuit.elems.size(); ++k) {
+        const Elem& e = circuit.elems[k];
+        if (!moteurInadapte(e, secteur[k])) continue;
+        return e.nom + (secteur[k] ? " vibre sans tourner : c'est un moteur à courant continu, branché sur le secteur."
+                                   : " ne tourne pas : c'est un moteur pour le secteur, branché sur une pile.");
+    }
     return "";
 }
 
@@ -113,12 +122,13 @@ void App::relever()
          fmtTension(r.u) + ", I = " + fmtIntensite(r.i));
 }
 
-void App::prendre(Kind k, bool vertical)
+void App::prendre(Kind k, bool vertical, int variante)
 {
     lacher();
     outil = Outil::Selection;
     selection = -1;
     enMain = k;
+    enMainVariante = variante;
     enMainVertical = vertical;
 }
 
@@ -205,6 +215,25 @@ void App::avancerCompteur(double dtReel)
     const double dt = dtReel * acceleration;
     compteurSecondes += dt;
     compteurJoules   += energieJoules(std::max(0.0, puissanceFournie(circuit)), dt);
+}
+
+void App::tournerMoteurs(double dtReel)
+{
+    const std::vector<char> secteur = surSecteur(circuit);
+    moteurTourne = false;
+    for (size_t k = 0; k < circuit.elems.size(); ++k) {
+        Elem& e = circuit.elems[k];
+        if (e.kind != Kind::Moteur) continue;
+        const double vitesse = vitesseMoteur(e, secteur[k]);
+        if (secteur[k] && moteurInadapte(e, true)) {       // il change de sens sans arrêt : il vibre
+            moteurTourne = true;
+            e.angle = 0.14 * std::sin(tempsAnim * 45.0);
+            continue;
+        }
+        if (vitesse == 0.0) { e.angle = 0.0; continue; }   // à l'arrêt, le M se lit droit
+        moteurTourne = true;
+        if (!pause) e.angle = std::fmod(e.angle + vitesse * dtReel * 6.283185307, 6.283185307);
+    }
 }
 
 void App::recalculer()
