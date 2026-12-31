@@ -3,6 +3,8 @@
 Simulateur de circuits électriques **pour le collège** — symboles normalisés du
 cahier, unités françaises, lois du programme vérifiées à l'écran.
 
+**Utiliser CrocElec dans le navigateur : <https://habib256.github.io/crocelec/>**
+
 > Cahier des charges complet : [`docs/CAHIER-DES-CHARGES.md`](docs/CAHIER-DES-CHARGES.md)
 
 ## Construire et lancer
@@ -21,11 +23,14 @@ cmake --build build -j
 ./build_wasm.sh --servir    # idem, puis http://localhost:8000
 ```
 
-`build-web/site/` (trois fichiers, environ 0,4 Mo compressés) se dépose tel quel
+`build-web/site/` (quatre fichiers, environ 0,4 Mo compressés) se dépose tel quel
 sur un hébergement statique. Enregistrer et exporter deviennent des
 téléchargements, ouvrir passe par le sélecteur de fichiers du navigateur.
 Essayé dans Chrome 159 et dans Chromium 81, la version des tablettes sous
 Android 4.4 ; **pas encore sur une vraie Galaxy Tab 4**.
+
+Chaque push sur `main` met le site à jour, si la recette passe
+(`.github/workflows/pages.yml`).
 
 ## Recette
 

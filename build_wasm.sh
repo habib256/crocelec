@@ -14,6 +14,8 @@ cmake --build build-web -j 4
 mkdir -p build-web/site
 cp web/page.html build-web/site/index.html
 cp build-web/crocelec.js build-web/crocelec.wasm build-web/site/
+# Le site redistribue ImGui et la police : leurs licences l'accompagnent.
+cat imgui/LICENSE.txt web/police/LICENSE-DejaVu.txt > build-web/site/licences.txt
 echo "Version web prête : build-web/site/"
 
 if [[ "${1:-}" == "--servir" ]]; then
