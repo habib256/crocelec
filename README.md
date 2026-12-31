@@ -72,7 +72,7 @@ Restent à saisir, faute du schéma exact du cours : le circuit mixte du TP
 - **Mêmes gestes** : glisser une icône (ou la cliquer puis cliquer le plan de
   travail) ; cliquer une extrémité pour dérouler un fil, ou le tirer ; cliquer la
   valeur d'un composant pour la changer ; cliquer le bouton sous l'interrupteur ;
-  effacer au **crocodile**, qui propose de remplacer un composant grillé ; bulle
+  effacer au **crocodile**, qui répare d'abord un composant grillé ; bulle
   verte U / I au survol. R tourne, Ctrl+Z annule, Ctrl+C / X / V copient.
 - **Deux modes** (menu Options) : **simple (élève)**, actif au démarrage — gros
   boutons, texte agrandi, panneaux Bibliothèque, Lois et Mesures ; **complet

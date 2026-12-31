@@ -1,6 +1,7 @@
 #include "App.h"
 
 #include "Format.h"
+#include "Serialize.h"
 
 #include <algorithm>
 #include <cmath>
@@ -52,7 +53,7 @@ std::string App::conseil() const
     if (enMain != Kind::COUNT)
         return std::string(nomKind(enMain)) + " : clique sur le plan de travail pour le poser. R pour tourner, Échap pour abandonner.";
     if (trace && bobine) return "Clique l'extrémité à relier. Échap pour abandonner le fil.";
-    if (outil == Outil::Gomme) return "Clique ce que tu veux effacer. Reclique le crocodile pour le reposer.";
+    if (outil == Outil::Gomme) return "Clique ce que tu veux effacer ; un composant grillé est d'abord réparé. Reclique le crocodile pour le reposer.";
     if (circuit.elems.empty()) return "Glisse une pile depuis la barre du haut pour commencer.";
 
     bool generateur = false, recepteur = false;
@@ -67,7 +68,7 @@ std::string App::conseil() const
     }
     if (diag.courtCircuit) return "Court-circuit : un fil relie directement les deux bornes du générateur.";
     if (!diag.branchement.empty()) return diag.branchement;
-    if (detruit) return detruit->nom + " ne fonctionne plus : clique dessus avec le crocodile pour le remplacer.";
+    if (detruit) return detruit->nom + " ne fonctionne plus : clique dessus avec le crocodile pour le réparer.";
     if (!generateur) return "Il manque une pile pour faire circuler le courant.";
     if (!recepteur) return "Ajoute une lampe ou un autre récepteur.";
     const int libres = (int)extremitesLibres(circuit).size();
@@ -145,6 +146,29 @@ void App::supprimerSelection()
     circuit.supprimer(selection);
     selection = -1;
     recalculer();
+}
+
+void App::mordre(int index)
+{
+    if (index < 0 || index >= (int)circuit.elems.size()) return;
+    // Rien n'a changé depuis une réparation qui n'a pas tenu : recommencer ne
+    // servirait à rien, et le composant ne pourrait plus jamais être effacé.
+    if (!circuit.elems[index].grillee || versTexte(circuit) == rechute) {
+        selection = index;
+        supprimerSelection();
+        return;
+    }
+    memoriser();
+    const std::string nom = circuit.elems[index].nom;
+    circuit.elems[index].grillee = false;
+    selection = -1;
+    recalculer();
+    if (circuit.elems[index].grillee) {
+        rechute = versTexte(circuit);
+        note(nom + " réparé, mais aussitôt hors d'usage : change le circuit, ou reclique pour l'effacer.");
+    } else {
+        note(nom + " est réparé. Reclique dessus pour l'effacer.");
+    }
 }
 
 void App::copier()

@@ -157,7 +157,7 @@ void contenuAide()
         {"Insérer",            "Lâche un composant sur un fil : il se branche en série."},
         {"Déplacer",           "Glisse un composant : ses fils le suivent."},
         {"Mesurer",            "Laisse le pointeur sur un composant : une bulle verte donne U et I."},
-        {"Réparer",            "Clique avec le crocodile un composant grillé : il propose de le remplacer."},
+        {"Réparer",            "Clique avec le crocodile un composant grillé : il le répare. Le coup suivant l'efface."},
         {"Tourner",            "Touche R. Clic droit ou appui long sur un composant : toutes les actions."},
         {"Se déplacer",        "Molette ou deux doigts pour zoomer, glisser dans le vide pour déplacer la vue."},
     };

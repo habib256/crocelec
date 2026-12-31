@@ -706,8 +706,7 @@ void panneauSchema(App& app)
     const int survoleBouton = survole ? boutonSousLaSouris(app, souris) : -1;
     const int survoleValeur = (survole && survoleBouton < 0) ? etiquetteSousLaSouris(app, souris) : -1;
     const bool libre = app.outil == Outil::Selection && app.enMain == Kind::COUNT;
-    static bool ouvrirValeur = false, ouvrirDetruit = false;
-    static int  dipoleDetruit = -1;
+    static bool ouvrirValeur = false;
     const int survoleDipole = survole ? dipoleSousLaSouris(app, souris) : -1;
 
     if (survole && ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) deplaceVue = true;
@@ -749,10 +748,9 @@ void panneauSchema(App& app)
             app.traceFin = extremite;
             dipoleDeplace = -1;
         } else if (app.outil == Outil::Gomme) {
-            // Composant détruit : on dit pourquoi, et on propose de le remplacer.
+            // Grillé : ce coup-ci répare, le suivant effacera.
             if (survoleDipole >= 0 && app.circuit.elems[survoleDipole].grillee) {
-                dipoleDetruit = survoleDipole;
-                ouvrirDetruit = true;
+                app.mordre(survoleDipole);
             } else {
                 gommeActive = true;
                 gommeAEfface = false;
@@ -896,32 +894,6 @@ void panneauSchema(App& app)
             if (ImGui::Button("OK", ImVec2(80, 0)) || app.selection < 0) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
-    }
-
-    // ── Composant détruit, touché par le crocodile ───────────────────────
-    if (ouvrirDetruit) { ImGui::OpenPopup("detruit"); ouvrirDetruit = false; }
-    if (ImGui::BeginPopup("detruit")) {
-        if (dipoleDetruit < 0 || dipoleDetruit >= (int)app.circuit.elems.size()) {
-            ImGui::CloseCurrentPopup();
-        } else {
-            Elem& e = app.circuit.elems[dipoleDetruit];
-            ImGui::Text("%s ne fonctionne plus : la tension ou l'intensité reçue était trop grande.", e.nom.c_str());
-            if (ImGui::Button("Remplacer")) {
-                app.memoriser();
-                e.grillee = false;
-                app.recalculer();
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Supprimer")) {
-                app.selection = dipoleDetruit;
-                app.supprimerSelection();
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Annuler")) ImGui::CloseCurrentPopup();
-        }
-        ImGui::EndPopup();
     }
 
     // ── Menu contextuel : pannes, polarité, suppression ──────────────────
