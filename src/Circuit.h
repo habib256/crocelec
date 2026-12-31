@@ -141,4 +141,17 @@ struct Circuit {
     std::string nomDisponible(Kind k) const;
 };
 
+// ── Gestes d'édition ─────────────────────────────────────────────────────
+
+// Déplace un dipôle sans le débrancher : les fils attachés s'étirent, à angle
+// droit. Rend son nouvel indice (des fils peuvent apparaître ou disparaître).
+int deplacer(Circuit& c, int index, int dx, int dy);
+
+// Pose un dipôle. S'il tombe le long d'un fil, le fil est coupé pour l'insérer
+// en série : posé par-dessus, il serait court-circuité. Rend son indice.
+int poser(Circuit& c, const Elem& e);
+
+// Extrémités qui ne touchent rien : ce que l'élève a oublié de relier.
+std::vector<Pt> extremitesLibres(const Circuit& c);
+
 } // namespace croc

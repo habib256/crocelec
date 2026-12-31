@@ -1,0 +1,328 @@
+// Barre.cpp — barre d'icônes, barre d'état et crocodile.
+//
+// L'écran reprend l'organisation de Crocodile Clips 3 : une rangée d'icônes par
+// famille ; cliquer une famille déroule ses composants en dessous ; on glisse
+// une icône sur le plan de travail pour poser le composant. Toutes les icônes
+// sont tracées par le code, aucune image du logiciel d'origine n'est reprise.
+#include "App.h"
+
+#include "imgui_internal.h"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <vector>
+
+namespace croc {
+namespace {
+
+const ImU32 kBeige  = IM_COL32(236, 233, 216, 255);
+const ImU32 kClair  = IM_COL32(255, 255, 255, 255);
+const ImU32 kSombre = IM_COL32(128, 125, 112, 255);
+const ImU32 kEncre  = IM_COL32(20, 20, 20, 255);
+
+struct Entree {
+    Kind kind;
+    int  niveau;      // 6 = 6e … 3 = 3e : première classe où le composant sert
+};
+
+struct Famille {
+    const char* nom;
+    bool vertical;    // orientation de l'icône de la famille
+    std::vector<Entree> entrees;
+};
+
+// Mêmes familles, même ordre que l'original, moins celles qui sortent du
+// programme du collège (semi-conducteurs, portes logiques, circuits intégrés).
+const std::vector<Famille>& familles()
+{
+    static const std::vector<Famille> f = {
+        {"Alimentations",                true,  {{Kind::Pile, 6}, {Kind::Prise, 3}}},
+        {"Interrupteurs",                false, {{Kind::Interrupteur, 6}}},
+        {"Composants d'entrée",          false, {{Kind::Fusible, 6}, {Kind::Materiau, 6}}},
+        {"Composants passifs",           true,  {{Kind::Resistance, 4}}},
+        {"Sorties électromagnétiques",   true,  {{Kind::Moteur, 5}}},
+        {"Sorties lumineuses",           true,  {{Kind::Lampe, 6}, {Kind::Del, 5}}},
+        {"Appareils de mesure",          true,  {{Kind::Voltmetre, 4}, {Kind::Amperemetre, 4}, {Kind::Multimetre, 4}}},
+    };
+    return f;
+}
+
+bool visible(const App& app, const Entree& e)
+{
+    // Le Multimètre se règle dans son panneau, absent du mode simple.
+    if (app.reglages.modeSimple && e.kind == Kind::Multimetre) return false;
+    // Un élève de 4e voit aussi ce qui a servi en 6e et en 5e.
+    return app.reglages.niveau == 0 || e.niveau >= app.reglages.niveau;
+}
+
+// Bouton en relief, enfoncé quand il est actif.
+bool boutonRelief(const char* id, float cote, bool enfonce)
+{
+    const bool clic = ImGui::InvisibleButton(id, ImVec2(cote, cote));
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(a, b, enfonce ? IM_COL32(250, 248, 238, 255) : kBeige);
+    const ImU32 hautGauche = enfonce ? kSombre : kClair, basDroite = enfonce ? kClair : kSombre;
+    dl->AddRect(a, b, IM_COL32(90, 88, 80, 255));
+    dl->AddLine(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 2, a.y + 1), hautGauche, 2.0f);
+    dl->AddLine(ImVec2(a.x + 1, a.y + 1), ImVec2(a.x + 1, b.y - 2), hautGauche, 2.0f);
+    dl->AddLine(ImVec2(a.x + 1, b.y - 2), ImVec2(b.x - 2, b.y - 2), basDroite, 2.0f);
+    dl->AddLine(ImVec2(b.x - 2, a.y + 1), ImVec2(b.x - 2, b.y - 2), basDroite, 2.0f);
+    return clic;
+}
+
+void icone(Kind kind, bool vertical)
+{
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+    const float demi = (b.x - a.x) * 0.5f - 5.0f;
+    Elem e;
+    e.kind = kind;
+    e.ferme = false;
+    if (kind == Kind::Lampe) { e.allume = true; e.u = e.valeur = 1.0; }   // éclat normal
+    ImVec2 A(c.x - demi, c.y), B(c.x + demi, c.y);
+    if (vertical) {
+        A = ImVec2(c.x, c.y - demi);
+        B = ImVec2(c.x, c.y + demi);
+        if (kind == Kind::Pile) std::swap(A, B);     // borne + en haut
+    }
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->PushClipRect(ImVec2(a.x + 3, a.y + 3), ImVec2(b.x - 3, b.y - 3), true);
+    dessineSymbole(dl, e, A, B, demi / 19.0f, kEncre);
+    dl->PopClipRect();
+}
+
+// Ce que dit la barre d'état tant que le pointeur est sur l'icône.
+void aide(App& app, const std::string& titre, const char* texte)
+{
+    if (!ImGui::IsItemHovered()) return;
+    app.aideBarre = titre + " : " + texte;
+    ImGui::SetTooltip("%s", titre.c_str());
+}
+
+// Flèche courbe d'Annuler ; en miroir pour Refaire. Grisée s'il n'y a rien.
+void flecheCourbe(float cote, bool miroir, bool disponible)
+{
+    const ImVec2 a = ImGui::GetItemRectMin();
+    const float m = miroir ? -1.0f : 1.0f, r = cote * 0.20f;
+    const ImVec2 c(a.x + cote * (0.5f + 0.02f * m), a.y + cote * 0.56f);
+    const ImU32 col = disponible ? kEncre : IM_COL32(170, 167, 155, 255);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (int k = 0; k <= 20; ++k) {
+        const float t = -2.5f + 4.4f * k / 20.0f;
+        dl->PathLineTo(ImVec2(c.x + m * r * std::cos(t), c.y + r * std::sin(t)));
+    }
+    dl->PathStroke(col, 0, 2.5f);
+    const float px = r * std::cos(-2.5f), py = r * std::sin(-2.5f);
+    auto pt = [&](float x, float y) { return ImVec2(c.x + m * (px + x * r), c.y + py + y * r); };
+    dl->AddTriangleFilled(pt(-0.55f, -0.55f), pt(0.65f, 0.10f), pt(-0.35f, 0.75f), col);
+}
+
+void separateur(float cote)
+{
+    ImGui::SameLine();
+    ImGui::Dummy(ImVec2(8, cote));
+    ImGui::SameLine();
+}
+
+const ImGuiWindowFlags kFlagsBarre = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+                                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking;
+
+} // namespace
+
+void dessineCrocodile(ImDrawList* dl, ImVec2 c, float r, bool mord)
+{
+    const ImU32 peau = mord ? IM_COL32(225, 45, 35, 255) : IM_COL32(20, 205, 60, 255);
+    const float angle = mord ? 0.42f : 0.24f;
+    const ImVec2 pivot(-0.45f, 0.10f);
+    // Coordonnées dans un carré −1…1, tournées autour de l'articulation.
+    auto pt = [&](float x, float y, float a) {
+        const float dx = x - pivot.x, dy = y - pivot.y;
+        const float px = pivot.x + dx * std::cos(a) - dy * std::sin(a);
+        const float py = pivot.y + dx * std::sin(a) + dy * std::cos(a);
+        return ImVec2(c.x + px * r, c.y + py * r);
+    };
+    auto plaque = [&](ImVec2 p1, ImVec2 p2, ImVec2 p3, ImVec2 p4) {
+        dl->AddQuadFilled(p1, p2, p3, p4, peau);
+        dl->AddQuad(p1, p2, p3, p4, kEncre, 1.2f);
+    };
+    auto dent = [&](float x, float y, float h, float a) {
+        dl->AddTriangleFilled(pt(x, y, a), pt(x + 0.16f, y, a), pt(x + 0.08f, y + h, a), kClair);
+        dl->AddTriangle(pt(x, y, a), pt(x + 0.16f, y, a), pt(x + 0.08f, y + h, a), kEncre, 1.0f);
+    };
+    plaque(pt(-1.0f, -0.25f, 0), pt(-0.35f, -0.38f, 0), pt(-0.35f, 0.50f, 0), pt(-1.0f, 0.38f, 0));
+    for (int k = 0; k < 4; ++k) dent(0.0f + 0.24f * k, 0.12f, -0.17f, angle);
+    plaque(pt(-0.45f, 0.10f, angle), pt(0.95f, 0.10f, angle), pt(0.88f, 0.30f, angle), pt(-0.45f, 0.46f, angle));
+    for (int k = 0; k < 4; ++k) dent(-0.10f + 0.26f * k, 0.03f, 0.17f, -angle);
+    plaque(pt(-0.45f, -0.36f, -angle), pt(0.95f, -0.20f, -angle), pt(1.0f, 0.04f, -angle), pt(-0.45f, 0.08f, -angle));
+    const ImVec2 oeil = pt(-0.45f, -0.42f, 0);
+    dl->AddCircleFilled(oeil, 0.22f * r, peau, 14);
+    dl->AddCircle(oeil, 0.22f * r, kEncre, 14, 1.2f);
+    dl->AddCircleFilled(oeil, 0.12f * r, kClair, 12);
+    dl->AddCircleFilled(oeil, 0.06f * r, kEncre, 8);
+}
+
+void barreOutils(App& app)
+{
+    app.aideBarre.clear();
+    const float cote = std::max(40.0f, ImGui::GetFontSize() * 2.2f);    // ≥ 44 px en mode simple
+    const float hauteur = cote + 10.0f;
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6, 5));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(1, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, kBeige);
+
+    // ── Rangée des familles ──────────────────────────────────────────────
+    if (ImGui::BeginViewportSideBar("##familles", vp, ImGuiDir_Up, hauteur, kFlagsBarre)) {
+        if (boutonRelief("crocodile", cote, app.outil == Outil::Gomme)) {
+            app.lacher();
+            if (app.selection >= 0) app.supprimerSelection();
+            else app.outil = (app.outil == Outil::Gomme) ? Outil::Selection : Outil::Gomme;
+        }
+        {
+            const ImVec2 a = ImGui::GetItemRectMin();
+            dessineCrocodile(ImGui::GetWindowDrawList(), ImVec2(a.x + cote * 0.5f, a.y + cote * 0.53f), cote * 0.40f, false);
+        }
+        aide(app, "Crocodile", "efface le composant choisi, ou ceux que tu cliques ensuite.");
+        separateur(cote);
+
+        for (int k = 0; k < (int)familles().size(); ++k) {
+            const Famille& f = familles()[k];
+            const auto premier = std::find_if(f.entrees.begin(), f.entrees.end(),
+                                              [&](const Entree& e) { return visible(app, e); });
+            if (premier == f.entrees.end()) continue;
+            if (boutonRelief(f.nom, cote, app.familleOuverte == k)) app.familleOuverte = k;
+            icone(premier->kind, f.vertical);
+            aide(app, f.nom, "clique pour voir les composants, ou glisse celui-ci sur le plan de travail.");
+            // Le glisser commence quand le pointeur quitte le bouton enfoncé.
+            if (ImGui::IsItemActive() &&
+                !ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax())) {
+                app.familleOuverte = k;
+                app.prendre(premier->kind, f.vertical);
+                ImGui::ClearActiveID();
+            }
+            ImGui::SameLine();
+        }
+        separateur(cote);
+
+        if (boutonRelief("annuler", cote, false)) app.annuler();
+        flecheCourbe(cote, false, !app.historique.empty());
+        aide(app, "Annuler", "revient sur la dernière action (Ctrl+Z).");
+        ImGui::SameLine();
+        if (boutonRelief("refaire", cote, false)) app.refaire();
+        flecheCourbe(cote, true, !app.refaits.empty());
+        aide(app, "Refaire", "rétablit ce que tu viens d'annuler (Ctrl+Y).");
+        ImGui::SameLine();
+
+        if (boutonRelief("pause", cote, app.pause)) app.pause = !app.pause;
+        {
+            const ImVec2 a = ImGui::GetItemRectMin();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            for (float x : {0.34f, 0.54f})
+                dl->AddRectFilled(ImVec2(a.x + cote * x, a.y + cote * 0.30f),
+                                  ImVec2(a.x + cote * (x + 0.12f), a.y + cote * 0.70f), kEncre);
+        }
+        aide(app, "Pause", "arrête ou relance le mouvement du courant.");
+    }
+    ImGui::End();
+
+    // ── Rangée des composants de la famille ouverte ──────────────────────
+    if (ImGui::BeginViewportSideBar("##composants", vp, ImGuiDir_Up, hauteur, kFlagsBarre)) {
+        const Famille& f = familles()[app.familleOuverte];
+        for (const Entree& e : f.entrees) {
+            if (!visible(app, e)) continue;
+            for (bool vertical : {false, true}) {
+                ImGui::PushID((int)e.kind * 2 + (vertical ? 1 : 0));
+                boutonRelief("composant", cote, app.enMain == e.kind && app.enMainVertical == vertical);
+                // Pris dès l'appui : on peut glisser, ou lâcher puis cliquer
+                // sur le plan de travail (plus facile au doigt).
+                if (ImGui::IsItemActivated()) {
+                    app.prendre(e.kind, vertical);
+                    ImGui::ClearActiveID();
+                }
+                icone(e.kind, vertical);
+                aide(app, nomKind(e.kind), aideKind(e.kind));
+                ImGui::PopID();
+                ImGui::SameLine();
+            }
+            // Le nom à côté du symbole : c'est en le lisant qu'on l'apprend.
+            ImGui::SameLine(0.0f, 6.0f);
+            ImGui::SetCursorPosY((hauteur - ImGui::GetTextLineHeight()) * 0.5f);
+            ImGui::TextUnformatted(nomKind(e.kind));
+            ImGui::SameLine(0.0f, 18.0f);
+            ImGui::SetCursorPosY(5.0f);
+        }
+        ImGui::Dummy(ImVec2(0, 0));      // ImGui veut un élément après un déplacement du curseur
+        ImGui::SameLine();
+
+        // À droite, les actions sur le composant choisi : visibles sans clic
+        // droit ni raccourci, et toujours au même endroit.
+        if (app.selection >= 0 && app.selection < (int)app.circuit.elems.size()) {
+            const Elem& e = app.circuit.elems[app.selection];
+            const bool fil = (e.kind == Kind::Fil);
+            const std::string titre = fil ? "Fil" : e.nom;
+            const float pad = ImGui::GetStyle().FramePadding.x * 2 + 6.0f;
+            float l = ImGui::CalcTextSize(titre.c_str()).x + 14.0f + ImGui::CalcTextSize("Effacer").x + pad;
+            if (!fil) l += ImGui::CalcTextSize("ReglerTourner").x + 2 * pad;
+            const float x = ImGui::GetWindowWidth() - l - 8.0f;
+            if (x > ImGui::GetCursorPosX()) {
+                const float h = cote * 0.85f;
+                ImGui::SetCursorPos(ImVec2(x, (hauteur - ImGui::GetTextLineHeight()) * 0.5f));
+                ImGui::TextUnformatted(titre.c_str());
+                ImGui::SameLine(0.0f, 14.0f);
+                ImGui::SetCursorPosY((hauteur - h) * 0.5f);
+                if (!fil) {
+                    if (ImGui::Button("Régler", ImVec2(0, h))) app.demanderValeur = true;
+                    ImGui::SameLine(0.0f, 6.0f);
+                    ImGui::SetCursorPosY((hauteur - h) * 0.5f);
+                    if (ImGui::Button("Tourner", ImVec2(0, h))) app.tournerSelection();
+                    ImGui::SameLine(0.0f, 6.0f);
+                    ImGui::SetCursorPosY((hauteur - h) * 0.5f);
+                }
+                if (ImGui::Button("Effacer", ImVec2(0, h))) app.supprimerSelection();
+            }
+        }
+    }
+    ImGui::End();
+
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(4);
+}
+
+void barreEtat(App& app)
+{
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10, 4));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, kBeige);
+    if (ImGui::BeginViewportSideBar("##etat", ImGui::GetMainViewport(), ImGuiDir_Down,
+                                    ImGui::GetTextLineHeight() + 9.0f, kFlagsBarre)) {
+        const char* f1 = "Pour Aide, appuyer sur F1.";
+        // Dans l'ordre : l'aide de l'icône survolée, ce qui vient d'arriver
+        // (quelques secondes), puis ce qu'il y a à faire.
+        static std::string dernier;
+        static double depuis = -100.0;
+        const std::string message = app.journal.empty() ? "" : app.journal.back();
+        if (message != dernier) { dernier = message; depuis = ImGui::GetTime(); }
+        std::string texte = app.aideBarre;
+        const bool geste = app.enMain != Kind::COUNT || app.trace || app.outil == Outil::Gomme;
+        const std::string conseil = app.reglages.conseils ? app.conseil() : "";
+        if (texte.empty() && !geste && ImGui::GetTime() - depuis < 5.0) texte = message;
+        if (texte.empty()) texte = conseil.empty() ? message : conseil;
+        ImGui::TextUnformatted(texte.empty() ? f1 : texte.c_str());
+        const float x = ImGui::GetWindowWidth() - ImGui::CalcTextSize(f1).x - 12.0f;
+        if (!texte.empty() && ImGui::GetItemRectSize().x + 30.0f < x) {
+            ImGui::SameLine(x);
+            ImGui::TextDisabled("%s", f1);
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(3);
+}
+
+} // namespace croc

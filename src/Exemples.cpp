@@ -67,12 +67,14 @@ void deuxLampesSerie(Circuit& c)
 
 void deuxLampesDerivation(Circuit& c)
 {
+    // Lampes de 9 V : chacune reçoit toute la tension de la pile, des lampes
+    // de 6 V y grilleraient.
     cadre(c, 9.0, 12, 6);
     c.ajouter(faire(Kind::Fil, {0, 0}, {6, 0}));
     c.ajouter(faire(Kind::Fil, {6, 0}, {12, 0}));
-    c.ajouter(faire(Kind::Lampe, {6, 0}, {6, 3}, 6.0, 0.6));
+    c.ajouter(faire(Kind::Lampe, {6, 0}, {6, 3}, 9.0, 0.9));
     c.ajouter(faire(Kind::Fil, {6, 3}, {6, 6}));
-    c.ajouter(faire(Kind::Lampe, {12, 0}, {12, 3}, 6.0, 0.6));
+    c.ajouter(faire(Kind::Lampe, {12, 0}, {12, 3}, 9.0, 0.9));
     c.ajouter(faire(Kind::Fil, {12, 3}, {12, 6}));
 }
 

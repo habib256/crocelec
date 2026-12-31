@@ -19,11 +19,9 @@ const char* kEntete = "crocelec 2";
 
 } // namespace
 
-bool enregistrer(const Circuit& c, const std::string& chemin, std::string& erreur)
+std::string versTexte(const Circuit& c)
 {
-    std::ofstream f(chemin);
-    if (!f) { erreur = "impossible d'écrire " + chemin; return false; }
-
+    std::ostringstream f;
     f << kEntete << "\n";
     f << "# montage CrocElec — " << c.elems.size() << " dipôle(s)\n";
     for (const Elem& e : c.elems) {
@@ -34,6 +32,15 @@ bool enregistrer(const Circuit& c, const std::string& chemin, std::string& erreu
           << (int)e.mode << ' ' << (int)e.borne << ' ' << e.calibre << ' '
           << (e.nom.empty() ? "-" : e.nom) << '\n';
     }
+    return f.str();
+}
+
+bool enregistrer(const Circuit& c, const std::string& chemin, std::string& erreur)
+{
+    std::ofstream f(chemin);
+    if (!f) { erreur = "impossible d'écrire " + chemin; return false; }
+    f << versTexte(c);
+    f.flush();
     if (!f) { erreur = "écriture interrompue"; return false; }
     return true;
 }
@@ -42,7 +49,14 @@ bool ouvrir(Circuit& c, const std::string& chemin, std::string& erreur)
 {
     std::ifstream f(chemin);
     if (!f) { erreur = "fichier introuvable : " + chemin; return false; }
+    std::ostringstream texte;
+    texte << f.rdbuf();
+    return depuisTexte(c, texte.str(), erreur);
+}
 
+bool depuisTexte(Circuit& c, const std::string& texte, std::string& erreur)
+{
+    std::istringstream f(texte);
     std::string entete;
     std::getline(f, entete);
     if (entete.rfind("crocelec", 0) != 0) {

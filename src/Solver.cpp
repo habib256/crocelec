@@ -22,6 +22,12 @@ double resistanceLampe(double tensionNom, double puissanceNom, double puissance)
     return rNom / (1.0 + k) * (1.0 + k * x);
 }
 
+double eclatLampe(const Elem& e)
+{
+    if (e.kind != Kind::Lampe || e.grillee || !e.allume || e.valeur <= 0) return 0.0;
+    return std::fabs(e.u) / e.valeur;
+}
+
 namespace {
 
 // Résistance interne prêtée à une pile idéale quand le montage la court-circuite.
@@ -380,11 +386,12 @@ bool resoudreUneFois(Circuit& c, Diagnostic& diag)
 
         if (e.kind == Kind::Lampe && !e.grillee) {
             e.allume = std::fabs(e.p) > 0.02 * std::max(1e-9, e.valeur2);
-            if (std::fabs(e.p) > 1.6 * e.valeur2) {
+            if (std::fabs(e.u) > kSurtensionLampe * e.valeur) {
                 e.grillee = true;
                 e.allume  = false;
                 coupure   = true;
-                diag.messages.push_back(e.nom + " a grillé : la puissance reçue dépasse largement sa valeur nominale.");
+                diag.messages.push_back(e.nom + " a grillé : elle a reçu " + fmtTension(std::fabs(e.u)) +
+                                        " alors qu'elle est prévue pour " + fmtTension(e.valeur) + ".");
             }
         }
         if (e.kind == Kind::Del && !e.grillee) {

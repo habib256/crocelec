@@ -7,26 +7,6 @@
 
 namespace croc {
 
-Kind kindDeLOutil(Outil o)
-{
-    switch (o) {
-    case Outil::Fil:          return Kind::Fil;
-    case Outil::Pile:         return Kind::Pile;
-    case Outil::Interrupteur: return Kind::Interrupteur;
-    case Outil::Lampe:        return Kind::Lampe;
-    case Outil::Resistance:   return Kind::Resistance;
-    case Outil::Moteur:       return Kind::Moteur;
-    case Outil::Del:          return Kind::Del;
-    case Outil::Voltmetre:    return Kind::Voltmetre;
-    case Outil::Amperemetre:  return Kind::Amperemetre;
-    case Outil::Multimetre:   return Kind::Multimetre;
-    case Outil::Prise:        return Kind::Prise;
-    case Outil::Fusible:      return Kind::Fusible;
-    case Outil::Materiau:     return Kind::Materiau;
-    default:                  return Kind::COUNT;
-    }
-}
-
 void App::note(const std::string& message)
 {
     if (!journal.empty() && journal.back() == message) return; // pas de rabâchage
@@ -34,19 +14,66 @@ void App::note(const std::string& message)
     while (journal.size() > 200) journal.pop_front();
 }
 
-void App::memoriser()
+void App::memoriser() { memoriser(circuit); }
+
+void App::memoriser(const Circuit& avant)
 {
-    historique.push_back(circuit);
+    historique.push_back(avant);
     if (historique.size() > 50) historique.erase(historique.begin());
+    refaits.clear();
 }
 
 void App::annuler()
 {
     if (historique.empty()) return;
+    refaits.push_back(circuit);
     circuit = historique.back();
     historique.pop_back();
     selection = -1;
+    lacher();
     recalculer();
+}
+
+void App::refaire()
+{
+    if (refaits.empty()) return;
+    historique.push_back(circuit);
+    circuit = refaits.back();
+    refaits.pop_back();
+    selection = -1;
+    lacher();
+    recalculer();
+}
+
+// Un seul conseil à la fois, le premier obstacle rencontré : une liste
+// d'erreurs ne se lit pas. On décrit le geste, jamais la réponse du cours.
+std::string App::conseil() const
+{
+    if (enMain != Kind::COUNT)
+        return std::string(nomKind(enMain)) + " : clique sur le plan de travail pour le poser. R pour tourner, Échap pour abandonner.";
+    if (trace && bobine) return "Clique l'extrémité à relier. Échap pour abandonner le fil.";
+    if (outil == Outil::Gomme) return "Clique ce que tu veux effacer. Reclique le crocodile pour le reposer.";
+    if (circuit.elems.empty()) return "Glisse une pile depuis la barre du haut pour commencer.";
+
+    bool generateur = false, recepteur = false;
+    const Elem* detruit = nullptr;
+    const Elem* ouvert = nullptr;
+    for (const Elem& e : circuit.elems) {
+        if (estGenerateur(e.kind)) generateur = true;
+        if (e.kind == Kind::Lampe || e.kind == Kind::Moteur || e.kind == Kind::Del || e.kind == Kind::Resistance)
+            recepteur = true;
+        if (e.grillee && !detruit) detruit = &e;
+        if (e.kind == Kind::Interrupteur && !e.ferme && !ouvert) ouvert = &e;
+    }
+    if (diag.courtCircuit) return "Court-circuit : un fil relie directement les deux bornes du générateur.";
+    if (detruit) return detruit->nom + " ne fonctionne plus : clique dessus avec le crocodile pour le remplacer.";
+    if (!generateur) return "Il manque une pile pour faire circuler le courant.";
+    if (!recepteur) return "Ajoute une lampe ou un autre récepteur.";
+    const int libres = (int)extremitesLibres(circuit).size();
+    if (libres == 1) return "Il reste une borne à relier (rond rouge) : clique dessus pour dérouler un fil.";
+    if (libres > 1) return "Il reste " + std::to_string(libres) + " bornes à relier (ronds rouges) : clique l'une, puis l'autre.";
+    if (!diag.boucleFermee && ouvert) return "Le circuit est ouvert : clique le bouton de " + ouvert->nom + " pour le fermer.";
+    return "";
 }
 
 void App::relever()
@@ -67,6 +94,61 @@ void App::relever()
          fmtTension(r.u) + ", I = " + fmtIntensite(r.i));
 }
 
+void App::prendre(Kind k, bool vertical)
+{
+    lacher();
+    outil = Outil::Selection;
+    selection = -1;
+    enMain = k;
+    enMainVertical = vertical;
+}
+
+void App::lacher()
+{
+    enMain = Kind::COUNT;
+    trace = bobine = false;
+}
+
+void App::nouveau()
+{
+    memoriser();
+    lacher();
+    circuit.vider();
+    selection = -1;
+    fichierCourant.clear();
+    note("Nouveau montage.");
+    recalculer();
+}
+
+void App::supprimerSelection()
+{
+    if (selection < 0 || selection >= (int)circuit.elems.size()) return;
+    memoriser();
+    circuit.supprimer(selection);
+    selection = -1;
+    recalculer();
+}
+
+void App::copier()
+{
+    if (selection < 0 || selection >= (int)circuit.elems.size()) return;
+    pressePapier.assign(1, circuit.elems[selection]);
+}
+
+void App::coller()
+{
+    if (pressePapier.empty()) return;
+    memoriser();
+    for (Elem& e : pressePapier) {
+        // Décalé, sinon la copie serait branchée exactement sur l'original.
+        e.a.x += 2; e.a.y += 2;
+        e.b.x += 2; e.b.y += 2;
+        e.nom.clear();                       // la pose lui donne un nom libre
+        selection = circuit.ajouter(e);
+    }
+    recalculer();
+}
+
 void App::tournerSelection()
 {
     if (selection < 0 || selection >= (int)circuit.elems.size()) return;
@@ -77,7 +159,7 @@ void App::tournerSelection()
 
 void App::avancerCompteur(double dtReel)
 {
-    if (!compteurEnMarche) return;
+    if (!compteurEnMarche || pause) return;
     const double dt = dtReel * acceleration;
     compteurSecondes += dt;
     compteurJoules   += energieJoules(std::max(0.0, puissanceFournie(circuit)), dt);
@@ -85,7 +167,6 @@ void App::avancerCompteur(double dtReel)
 
 void App::recalculer()
 {
-    if (!simulationActive) return;
     diag = resoudre(circuit);
     for (const std::string& m : diag.messages) note(m);
 }

@@ -8,10 +8,15 @@
 #include "App.h"
 #include "Format.h"
 
+#ifdef __EMSCRIPTEN__
+#include "Web.h"
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <sstream>
 
 namespace croc {
 namespace {
@@ -121,7 +126,7 @@ void panneauMultimetre(App& app)
     const int index = premierMultimetre(app);
     if (index < 0) {
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("Aucun multimètre dans le montage. Prends-le dans la Palette et branche-le : "
+        ImGui::TextDisabled("Aucun multimètre dans le montage. Prends-le dans la barre et branche-le : "
                             "en dérivation pour mesurer une tension, en série pour mesurer une intensité.");
         ImGui::PopTextWrapPos();
         ImGui::End();
@@ -245,26 +250,31 @@ void panneauReleves(App& app)
     if (ImGui::InputText("##csv", chemin, sizeof chemin)) app.cheminCsv = chemin;
     ImGui::SameLine();
     if (ImGui::Button("Exporter CSV")) {
-        std::ofstream f(app.cheminCsv);
-        if (!f) {
-            app.note("Export impossible vers " + app.cheminCsv);
-        } else {
-            // Point-virgule et virgule décimale : le tableur français ouvre le
-            // fichier sans aucune boîte de dialogue d'import (§ 6.6).
-            f << "Dipole;I (A);U (V);R (ohm);P (W)\n";
-            for (const Releve& r : app.releves) {
-                auto fr = [](double v) {
-                    char b[48];
-                    std::snprintf(b, sizeof b, "%.6g", v);
-                    std::string s(b);
-                    for (char& c : s) if (c == '.') c = ',';
-                    return s;
-                };
-                f << r.dipole << ';' << fr(r.i) << ';' << fr(r.u) << ';' << fr(r.r) << ';' << fr(r.p) << '\n';
-            }
-            app.note("Tableau exporté vers " + app.cheminCsv + " (" +
-                     std::to_string(app.releves.size()) + " lignes).");
+        // Point-virgule et virgule décimale : le tableur français ouvre le
+        // fichier sans aucune boîte de dialogue d'import (§ 6.6).
+        std::ostringstream csv;
+        csv << "Dipole;I (A);U (V);R (ohm);P (W)\n";
+        for (const Releve& r : app.releves) {
+            auto fr = [](double v) {
+                char b[48];
+                std::snprintf(b, sizeof b, "%.6g", v);
+                std::string s(b);
+                for (char& c : s) if (c == '.') c = ',';
+                return s;
+            };
+            csv << r.dipole << ';' << fr(r.i) << ';' << fr(r.u) << ';' << fr(r.r) << ';' << fr(r.p) << '\n';
         }
+        const std::string lignes = " (" + std::to_string(app.releves.size()) + " lignes).";
+#ifdef __EMSCRIPTEN__
+        web::telecharger(app.cheminCsv, csv.str(), "text/csv");
+        app.note("Tableau téléchargé : " + app.cheminCsv + lignes);
+#else
+        std::ofstream f(app.cheminCsv);
+        f << csv.str();
+        f.flush();
+        app.note(f ? "Tableau exporté vers " + app.cheminCsv + lignes
+                   : "Export impossible vers " + app.cheminCsv);
+#endif
     }
 
     ImGui::Separator();
