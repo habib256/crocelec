@@ -180,14 +180,14 @@ void barreOutils(App& app)
     if (ImGui::BeginViewportSideBar("##familles", vp, ImGuiDir_Up, hauteur, kFlagsBarre)) {
         if (boutonRelief("crocodile", cote, app.outil == Outil::Gomme)) {
             app.lacher();
-            if (app.selection >= 0) app.supprimerSelection();
+            if (app.selection >= 0) app.mordre(app.selection);
             else app.outil = (app.outil == Outil::Gomme) ? Outil::Selection : Outil::Gomme;
         }
         {
             const ImVec2 a = ImGui::GetItemRectMin();
             dessineCrocodile(ImGui::GetWindowDrawList(), ImVec2(a.x + cote * 0.5f, a.y + cote * 0.53f), cote * 0.40f, false);
         }
-        aide(app, "Crocodile", "efface le composant choisi, ou ceux que tu cliques ensuite.");
+        aide(app, "Crocodile", "efface le composant choisi, ou ceux que tu cliques ensuite. Grillé, il est d'abord réparé.");
         separateur(cote);
 
         for (int k = 0; k < (int)familles().size(); ++k) {
@@ -312,7 +312,7 @@ void barreEtat(App& app)
         const std::string message = app.journal.empty() ? "" : app.journal.back();
         if (message != dernier) { dernier = message; depuis = ImGui::GetTime(); }
         std::string texte = app.aideBarre;
-        const bool geste = app.enMain != Kind::COUNT || app.trace || app.outil == Outil::Gomme;
+        const bool geste = app.enMain != Kind::COUNT || app.trace;
         const std::string conseil = app.reglages.conseils ? app.conseil() : "";
         if (texte.empty() && !geste && ImGui::GetTime() - depuis < 5.0) texte = message;
         if (texte.empty()) texte = conseil.empty() ? message : conseil;

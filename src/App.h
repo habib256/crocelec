@@ -122,6 +122,8 @@ struct App {
     void lacher();             // repose le composant en main, abandonne le fil
     void nouveau();
     void supprimerSelection();
+    void mordre(int index);    // crocodile : répare un composant grillé, efface les autres
+    std::string rechute;       // montage laissé par une réparation qui n'a pas tenu
     void copier();
     void coller();
     void tournerSelection();   // quart de tour du dipôle choisi (touche R)

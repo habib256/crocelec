@@ -394,7 +394,7 @@ const std::vector<Exemple> kExemples = {
 
     {"Fusible contre le court-circuit", "6e ch.13 / 4e ch.6 — Sécurité",
      "Ferme K2 : la lampe est court-circuitée, le fusible de 1 A fond et ouvre le circuit avant que la "
-     "pile ne chauffe. Rouvre K2, puis clique le fusible avec le crocodile pour le remplacer.", fusibleProtection},
+     "pile ne chauffe. Rouvre K2, puis clique le fusible avec le crocodile pour le réparer.", fusibleProtection},
 
     {"Circuit mixte : série et dérivation", "4e ch.8 — Approfondissement",
      "R1 = 100 ohm en série avec R2 et R3 = 200 ohm en dérivation : 4,50 V aux bornes de R1 comme de "
