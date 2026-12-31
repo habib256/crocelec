@@ -41,7 +41,7 @@ std::string versTexte(const Circuit& c)
         f << "dipole " << (int)e.kind << ' '
           << e.a.x << ' ' << e.a.y << ' ' << e.b.x << ' ' << e.b.y << ' '
           << exact(e.valeur) << ' ' << exact(e.valeur2) << ' '
-          << (e.ferme ? 1 : 0) << ' ' << (e.grillee ? 1 : 0) << ' '
+          << (fermeAuRepos(e) ? 1 : 0) << ' ' << (e.grillee ? 1 : 0) << ' '
           << (int)e.mode << ' ' << (int)e.borne << ' ' << exact(e.calibre) << ' '
           << (e.nom.empty() ? "-" : e.nom) << '\n';
     }
@@ -111,6 +111,7 @@ bool depuisTexte(Circuit& c, const std::string& texte, std::string& erreur)
         }
         e.kind = (Kind)type;
         e.ferme = (ferme != 0);
+        e.ferme = fermeAuRepos(e);       // un poussoir s'ouvre toujours relâché
         e.grillee = (grillee != 0);
         std::getline(is >> std::ws, e.nom);
         if (e.nom == "-") e.nom.clear();

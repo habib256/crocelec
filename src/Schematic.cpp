@@ -116,34 +116,43 @@ void dessineSymbole(ImDrawList* dl, const Elem& e, ImVec2 A, ImVec2 B, float zoo
         break;
     }
 
-    case Kind::Multimetre: {
-        // Boîtier rectangulaire avec l'unité mesurée : on reconnaît l'appareil
-        // du TP, pas un symbole normalisé de plus.
-        amenees();
-        const float demiL = corps * 0.62f, demiH = 11.0f * zoom;
-        const ImVec2 p1 = centre + d * demiL + n * demiH;
-        const ImVec2 p2 = centre + d * demiL - n * demiH;
-        const ImVec2 p3 = centre - d * demiL - n * demiH;
-        const ImVec2 p4 = centre - d * demiL + n * demiH;
-        dl->AddQuadFilled(p1, p2, p3, p4, e.grillee ? IM_COL32(250, 235, 235, 255) : kColCorps);
-        dl->AddQuad(p1, p2, p3, p4, e.grillee ? kColGrillee : col, ep);
-        const char* lettre = (e.mode == ModeMultimetre::Tension)     ? "V"
-                             : (e.mode == ModeMultimetre::Intensite) ? "A"
-                                                                     : kOhm;
-        const ImVec2 ts = ImGui::CalcTextSize(lettre);
-        dl->AddText(ImVec2(centre.x - ts.x * 0.5f, centre.y - ts.y * 0.5f),
-                    e.grillee ? kColGrillee : col, lettre);
-        break;
-    }
-
-    case Kind::Moteur:
-    case Kind::Voltmetre:
-    case Kind::Amperemetre: {
+    case Kind::Moteur: {
         amenees();
         const float r = corps * 0.5f;
         dl->AddCircleFilled(centre, r, kColCorps, 24);
         dl->AddCircle(centre, r, col, 24, ep);
-        const char* lettre = (e.kind == Kind::Moteur) ? "M" : (e.kind == Kind::Voltmetre ? "V" : "A");
+        // Le M est tracé, et non écrit, pour tourner avec le rotor.
+        const float co = std::cos((float)e.angle), si = std::sin((float)e.angle);
+        auto rotor = [&](float x, float y) { return centre + ImVec2(x * co - y * si, x * si + y * co) * r; };
+        const ImVec2 m[] = {rotor(-0.34f, 0.22f), rotor(-0.34f, -0.52f), rotor(0.0f, -0.06f),
+                            rotor(0.34f, -0.52f), rotor(0.34f, 0.22f)};
+        dl->AddPolyline(m, 5, col, ImDrawFlags_None, ep);
+        // Symbole normalisé : un trait sous le M (continu), une vague (alternatif).
+        ImVec2 dessous[9];
+        for (int k = 0; k <= 8; ++k) {
+            const float x = (k / 8.0f - 0.5f) * 0.72f;
+            dessous[k] = rotor(x, 0.50f - (moteurSecteur(e) ? 0.12f * std::sin(k * 0.7853982f) : 0.0f));
+        }
+        dl->AddPolyline(dessous, 9, col, ImDrawFlags_None, ep * 0.8f);
+        if (e.angle != 0.0)
+            for (int k = 0; k < 3; ++k) {
+                const float t = k * 2.0943951f + 1.5707963f;
+                dl->AddCircleFilled(rotor(0.80f * std::cos(t), 0.80f * std::sin(t)), 0.10f * r, col, 8);
+            }
+        break;
+    }
+
+    case Kind::Voltmetre:
+    case Kind::Amperemetre:
+    case Kind::Multimetre: {                 // le symbole de la fonction choisie
+        amenees();
+        const float r = corps * 0.5f;
+        dl->AddCircleFilled(centre, r, kColCorps, 24);
+        dl->AddCircle(centre, r, col, 24, ep);
+        const char* lettre = e.kind == Kind::Voltmetre     ? "V"
+                             : e.kind == Kind::Amperemetre ? "A"
+                             : e.mode == ModeMultimetre::Tension   ? "V"
+                             : e.mode == ModeMultimetre::Intensite ? "A" : kOhm;
         const ImVec2 ts = ImGui::CalcTextSize(lettre);
         dl->AddText(ImVec2(centre.x - ts.x * 0.5f, centre.y - ts.y * 0.5f), col, lettre);
         break;
@@ -258,7 +267,18 @@ void dessineSymbole(ImDrawList* dl, const Elem& e, ImVec2 A, ImVec2 B, float zoo
         traitEpais(dl, dr, B, col, ep);
         dl->AddCircleFilled(g, 2.5f * zoom, col, 12);
         dl->AddCircleFilled(dr, 2.5f * zoom, col, 12);
-        if (e.ferme) {
+        if (estPoussoir(e)) {
+            // Une barrette portée par une tige, du côté opposé au bouton. À
+            // ouverture, elle passe sous les contacts : l'enfoncer les coupe.
+            const ImVec2 haut = ((std::fabs(n.y) >= std::fabs(n.x)) ? n.y > 0 : n.x > 0) ? n * -1.0f : n;
+            const bool nf = variante(e) == 2;
+            const float y = (e.ferme ? (nf ? -2.5f : 2.5f) : (nf ? -8.0f : 8.0f)) * zoom;
+            const float tige = (nf ? (e.ferme ? 12.0f : 6.5f) : (e.ferme ? 9.0f : 14.5f)) * zoom;
+            const ImVec2 b = centre + haut * y, t = centre + haut * tige;
+            traitEpais(dl, b - d * (ecart + 2.5f * zoom), b + d * (ecart + 2.5f * zoom), col, ep);
+            traitEpais(dl, b, t, col, ep);
+            traitEpais(dl, t - d * (4.5f * zoom), t + d * (4.5f * zoom), col, ep * 1.5f);
+        } else if (e.ferme) {
             traitEpais(dl, g, dr, col, ep);
         } else {
             const ImVec2 leve = g + d * (2.0f * ecart * 0.85f) - n * (11.0f * zoom);
@@ -378,14 +398,14 @@ Etiquette etiquette(const App& app, const Elem& e)
     if (app.reglages.afficherNoms && !e.nom.empty()) t.lignes.push_back(e.nom);
     switch (e.kind) {
     // Un appareil de mesure affiche toujours ce qu'il lit.
-    case Kind::Voltmetre:   t.lignes.push_back(fmtTension(std::fabs(e.u))); break;
-    case Kind::Amperemetre: t.lignes.push_back(e.grillee ? "fusible fondu" : fmtIntensite(std::fabs(e.i))); break;
+    case Kind::Voltmetre:
+        t.lignes.push_back(calibreChoisi(e) ? lectureMultimetre(e) : fmtTension(std::fabs(e.u)));
+        break;
+    case Kind::Amperemetre: 
+        t.lignes.push_back(e.grillee || calibreChoisi(e) ? lectureMultimetre(e) : fmtIntensite(std::fabs(e.i)));
+        break;
     case Kind::Multimetre:
-        if (e.grillee)          t.lignes.push_back("fusible fondu");
-        else if (e.depassement) t.lignes.push_back("1.  (dépassement)");
-        else if (e.mode == ModeMultimetre::Tension)   t.lignes.push_back(fmtTension(e.lecture));
-        else if (e.mode == ModeMultimetre::Intensite) t.lignes.push_back(fmtIntensite(e.lecture));
-        else                                          t.lignes.push_back(fmtResistance(e.lecture));
+        t.lignes.push_back(lectureMultimetre(e));
         break;
     default: {
         const std::string v = valeurNominale(e);
@@ -407,8 +427,8 @@ Etiquette etiquette(const App& app, const Elem& e)
     // jamais du côté du bouton d'un interrupteur.
     const ImVec2 A = versEcran(app, e.a), B = versEcran(app, e.b);
     const ImVec2 centre = (A + B) * 0.5f;
-    const float ecart = 22.0f * app.zoom + 4.0f;
     const bool vertical = std::fabs(B.y - A.y) > std::fabs(B.x - A.x);
+    float ecart = 22.0f * app.zoom + 4.0f;
     auto place = [&](bool autre) {
         if (vertical) return ImVec2(autre ? centre.x + ecart : centre.x - ecart - t.taille.x, centre.y - t.taille.y * 0.5f);
         return ImVec2(centre.x - t.taille.x * 0.5f, autre ? centre.y + ecart : centre.y - ecart - t.taille.y);
@@ -445,6 +465,32 @@ void dessineEtiquette(ImDrawList* dl, const Etiquette& t, bool survolee)
     }
 }
 
+// Flèche courbe autour du moteur : elle montre son sens de rotation. Du côté
+// opposé à l'étiquette, et immobile, pour se lire même en pause.
+void dessineSensRotation(ImDrawList* dl, const App& app, const Elem& e, double vitesse)
+{
+    if (vitesse == 0.0) return;
+    const ImU32 couleur = IM_COL32(0, 110, 60, 255);
+    const ImVec2 A = versEcran(app, e.a), B = versEcran(app, e.b);
+    const ImVec2 centre = (A + B) * 0.5f;
+    const Etiquette t = etiquette(app, e);
+    const bool vertical = std::fabs(B.y - A.y) > std::fabs(B.x - A.x);
+    float milieu;                       // direction du milieu de l'arc (0 : droite, π/2 : bas)
+    if (vertical) milieu = (!t.lignes.empty() && t.pos.x > centre.x) ? 3.1415927f : 0.0f;
+    else          milieu = (!t.lignes.empty() && t.pos.y > centre.y) ? -1.5707963f : 1.5707963f;
+
+    const float sens = vitesse > 0 ? 1.0f : -1.0f;
+    const float r = std::min(longueur(B - A) * 0.275f, 17.0f * app.zoom) + 7.0f * app.zoom;
+    const float ep = std::max(2.0f, 2.2f * app.zoom), pointe = std::max(5.0f, 5.5f * app.zoom);
+    const float fin = milieu + sens * 0.75f;
+    dl->PathArcTo(centre, r, milieu - sens * 0.95f, fin, 20);
+    dl->PathStroke(couleur, ImDrawFlags_None, ep);
+    const ImVec2 rayon(std::cos(fin), std::sin(fin));
+    const ImVec2 avant = perpendiculaire(rayon) * sens;
+    const ImVec2 p = centre + rayon * r;
+    dl->AddTriangleFilled(p + avant * (pointe * 1.5f), p + rayon * pointe, p - rayon * pointe, couleur);
+}
+
 // Le bouton à bascule sous l'interrupteur : c'est lui qu'on actionne.
 ImVec2 centreBouton(const App& app, const Elem& e)
 {
@@ -458,6 +504,12 @@ void dessineBouton(ImDrawList* dl, const App& app, const Elem& e)
     const float r = 13.0f * app.zoom, k = 7.0f * app.zoom;
     dl->AddRectFilled(c - ImVec2(r, r), c + ImVec2(r, r), IM_COL32(200, 200, 196, 255));
     dl->AddRect(c - ImVec2(r, r), c + ImVec2(r, r), IM_COL32(110, 110, 106, 255));
+    if (estPoussoir(e)) {       // rond et rouge ; enfoncé, il est plus petit et plus sombre
+        const bool appuye = e.ferme != fermeAuRepos(e);
+        dl->AddCircleFilled(c, r * 0.78f, IM_COL32(110, 110, 106, 255), 24);
+        dl->AddCircleFilled(c, r * (appuye ? 0.56f : 0.68f), appuye ? IM_COL32(150, 25, 20, 255) : IM_COL32(225, 50, 40, 255), 24);
+        return;
+    }
     dl->AddRectFilled(c - ImVec2(k, r * 0.75f), c + ImVec2(k, r * 0.75f), IM_COL32(248, 248, 246, 255));
     // La moitié enfoncée est dans l'ombre : en bas quand le circuit est fermé.
     if (e.ferme) dl->AddRectFilled(c - ImVec2(k, 0), c + ImVec2(k, r * 0.75f), IM_COL32(150, 150, 146, 255));
@@ -563,7 +615,7 @@ int poserFil(App& app, Pt a, Pt b)
     return index;
 }
 
-Elem fabrique(Kind k, Pt a, Pt b)
+Elem fabrique(Kind k, Pt a, Pt b, int variante)
 {
     Elem e;
     e.kind = k;
@@ -572,13 +624,16 @@ Elem fabrique(Kind k, Pt a, Pt b)
     switch (k) {
     case Kind::Pile:        e.valeur = 4.5;  e.valeur2 = 0.0;  break; // pile plate de collège
     case Kind::Resistance:  e.valeur = 100.0;                  break;
-    case Kind::Moteur:      e.valeur = 20.0;                   break;
+    case Kind::Moteur:      e.valeur = variante ? 1000.0 : 20.0; e.valeur2 = variante; break;
     case Kind::Lampe:       e.valeur = 6.0;  e.valeur2 = 0.6;  break; // 6 V / 0,6 W → 60 Ω, 100 mA
     case Kind::Del:         e.valeur = 2.0;  e.valeur2 = 0.03; break; // seuil 2 V, 30 mA max
     case Kind::Prise:       e.valeur = 230.0; e.valeur2 = 16.0; break; // disjoncteur 16 A
     case Kind::Fusible:     e.valeur = 0.5;                    break;
     case Kind::Materiau:    e.valeur = 0;                      break; // cuivre
-    case Kind::Interrupteur: e.ferme = false;                  break; // posé ouvert, comme sur la paillasse
+    case Kind::Interrupteur:                      // posé ouvert, comme sur la paillasse
+        e.valeur2 = variante;
+        e.ferme = (variante == 2);
+        break;
     default: break;
     }
     return e;
@@ -604,7 +659,7 @@ Elem composantEnMain(const App& app, ImVec2 souris)
         const int d = std::clamp(le - l / 2, mini, maxi - l);
         Pt a = v ? Pt{travers, d} : Pt{d, travers}, b = v ? Pt{travers, d + l} : Pt{d + l, travers};
         if (v && app.enMain == Kind::Pile) std::swap(a, b);
-        return fabrique(app.enMain, a, b);
+        return fabrique(app.enMain, a, b, app.enMainVariante);
     }
     Pt a = g, b = g;
     if (app.enMainVertical) { a.y -= 2; b.y += 2; }
@@ -621,7 +676,7 @@ Elem composantEnMain(const App& app, ImVec2 souris)
         }
     a.x += decalage.x; a.y += decalage.y;
     b.x += decalage.x; b.y += decalage.y;
-    return fabrique(app.enMain, a, b);
+    return fabrique(app.enMain, a, b, app.enMainVariante);
 }
 
 } // namespace
@@ -716,6 +771,7 @@ void panneauSchema(App& app)
         app.pan = app.pan + io.MouseDelta;
     }
 
+    static int  poussoirTenu = -1;       // bouton poussoir sous le doigt
     static bool gommeActive = false;     // bouton enfoncé avec la gomme
     static bool gommeAEfface = false;    // l'annulation ne mémorise qu'une fois par geste
 
@@ -737,10 +793,14 @@ void panneauSchema(App& app)
     } else if (survole && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         if (survoleBouton >= 0 && app.outil == Outil::Selection) {
             Elem& e = app.circuit.elems[survoleBouton];
-            app.memoriser();
-            e.ferme = !e.ferme;
-            app.note(e.nom + (e.ferme ? " fermé : le circuit est fermé." : " ouvert : le circuit est ouvert."));
-            app.recalculer();
+            if (estPoussoir(e)) {
+                poussoirTenu = survoleBouton;
+            } else {
+                app.memoriser();
+                e.ferme = !e.ferme;
+                app.note(e.nom + (e.ferme ? " fermé : le circuit est fermé." : " ouvert : le circuit est ouvert."));
+                app.recalculer();
+            }
         } else if (surExtremite) {
             app.trace = true;
             app.bobine = false;
@@ -774,6 +834,21 @@ void panneauSchema(App& app)
                 deplaceVue = true;
             }
         }
+    }
+
+    // Poussoirs : enfoncé tant qu'on appuie ; les autres reviennent au repos,
+    // quoi qu'il soit arrivé entre-temps (annulation, suppression…).
+    if (pince || !ImGui::IsMouseDown(ImGuiMouseButton_Left)) poussoirTenu = -1;
+    {
+        bool change = false;
+        for (int k = 0; k < (int)app.circuit.elems.size(); ++k) {
+            Elem& e = app.circuit.elems[k];
+            if (!estPoussoir(e)) continue;
+            const bool ferme = (k == poussoirTenu) ? !fermeAuRepos(e) : fermeAuRepos(e);
+            change = change || e.ferme != ferme;
+            e.ferme = ferme;
+        }
+        if (change) app.recalculer();
     }
 
     // Gomme : tout ce que le pointeur touche, bouton enfoncé, disparaît.
@@ -826,6 +901,15 @@ void panneauSchema(App& app)
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         if (aAnnoncer) for (const std::string& m : app.diag.messages) app.note(m);
         aAnnoncer = false;
+        // Un simple appui sur un appareil de mesure ouvre son multimètre. Le
+        // second d'un double-clic vient de la refermer : on la rouvre.
+        const int vise = ImGui::IsMouseReleased(ImGuiMouseButton_Left) && libre
+                             ? (dipoleDeplace >= 0 && !deplacementCommence ? dipoleDeplace
+                                : io.MouseClickedLastCount[0] == 2         ? survoleDipole : -1)
+                             : -1;
+        if (vise >= 0 && vise == app.selection && vise < (int)app.circuit.elems.size() &&
+            estAppareil(app.circuit.elems[vise].kind) && !ImGui::IsPopupOpen("valeur"))
+            ouvrirValeur = true;
         dipoleDeplace = -1;
         deplacementCommence = false;
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle)) deplaceVue = false;
@@ -911,7 +995,7 @@ void panneauSchema(App& app)
     if (ImGui::BeginPopup("menuDipole")) {
         if (dipoleMenu >= 0 && dipoleMenu < (int)app.circuit.elems.size()) {
             Elem& e = app.circuit.elems[dipoleMenu];
-            ImGui::TextDisabled("%s — %s", e.nom.c_str(), nomKind(e.kind));
+            ImGui::TextDisabled("%s — %s", e.nom.c_str(), nomComposant(e.kind, variante(e)));
             ImGui::Separator();
 
             if (e.kind == Kind::Lampe || e.kind == Kind::Del) {
@@ -942,7 +1026,7 @@ void panneauSchema(App& app)
                 e.grillee = false;
                 app.recalculer();
             }
-            if (e.kind == Kind::Interrupteur && ImGui::MenuItem(e.ferme ? "Ouvrir" : "Fermer")) {
+            if (e.kind == Kind::Interrupteur && !estPoussoir(e) && ImGui::MenuItem(e.ferme ? "Ouvrir" : "Fermer")) {
                 app.memoriser();
                 e.ferme = !e.ferme;
                 app.recalculer();
@@ -988,24 +1072,9 @@ void panneauSchema(App& app)
     }
 
     // ── Dipôles ──────────────────────────────────────────────────────────
-    // Le courant est alternatif dans les îlots du montage alimentés par une
-    // prise, continu ailleurs : le montage des applications mélange les deux.
-    const int nbNoeuds = app.circuit.net.nbNoeuds;
-    std::vector<int> ilot(nbNoeuds);
-    for (int k = 0; k < nbNoeuds; ++k) ilot[k] = k;
-    auto racine = [&](int x) {
-        while (ilot[x] != x) x = ilot[x] = ilot[ilot[x]];
-        return x;
-    };
-    for (const Elem& e : app.circuit.elems)
-        if (e.na >= 0 && e.nb >= 0) ilot[racine(e.na)] = racine(e.nb);
-    std::vector<char> surSecteur(nbNoeuds, 0), surPile(nbNoeuds, 0);
+    const std::vector<char> secteur = surSecteur(app.circuit);
     bool aPrise = false;
-    for (const Elem& e : app.circuit.elems) {
-        if (e.na < 0) continue;
-        if (e.kind == Kind::Prise) { surSecteur[racine(e.na)] = 1; aPrise = true; }
-        if (e.kind == Kind::Pile)  surPile[racine(e.na)] = 1;
-    }
+    for (const Elem& e : app.circuit.elems) aPrise = aPrise || e.kind == Kind::Prise;
 
     for (int k = 0; k < (int)app.circuit.elems.size(); ++k) {
         const Elem& e = app.circuit.elems[k];
@@ -1023,8 +1092,8 @@ void panneauSchema(App& app)
             dl->AddCircle(ImVec2((A.x + B.x) / 2, (A.y + B.y) / 2), 16.0f * app.zoom, kColAide, 20, 1.5f);
 
         dessineSymbole(dl, e, A, B, app.zoom, k == app.selection ? kColSelection : couleur);
-        const bool alternatif = e.na >= 0 && surSecteur[racine(e.na)] && !surPile[racine(e.na)];
-        dessineCourant(dl, app, e, A, B, alternatif);
+        dessineCourant(dl, app, e, A, B, secteur[k]);
+        if (e.kind == Kind::Moteur) dessineSensRotation(dl, app, e, vitesseMoteur(e, secteur[k]));
         if (e.kind == Kind::Interrupteur) dessineBouton(dl, app, e);
     }
     // Les étiquettes par-dessus tout le reste, pour rester lisibles.

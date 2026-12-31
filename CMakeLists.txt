@@ -33,6 +33,7 @@ set(CROCELEC_SOURCES
     src/Panels.cpp
     src/Barre.cpp
     src/Instruments.cpp
+    src/Multimetre.cpp
     src/Exemples.cpp
     src/Format.cpp
     src/Serialize.cpp

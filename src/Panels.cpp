@@ -122,10 +122,12 @@ void contenuProprietes(App& app)
     const Circuit avant = app.circuit;
 
     Elem& e = app.circuit.elems[app.selection];
-    ImGui::Text("%s  —  %s", e.nom.c_str(), nomKind(e.kind));
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("%s", aideKind(e.kind));
-    ImGui::PopTextWrapPos();
+    ImGui::Text("%s  —  %s", e.nom.c_str(), nomComposant(e.kind, variante(e)));
+    if (!estAppareil(e.kind)) {      // sa face avant prend toute la place
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextDisabled("%s", aideComposant(e.kind, variante(e)));
+        ImGui::PopTextWrapPos();
+    }
     ImGui::Separator();
 
     bool change = false;
@@ -155,6 +157,21 @@ void contenuProprietes(App& app)
     }
     case Kind::Moteur: {
         if (glisseur("Résistance", e.valeur, 0.5f, 10000.0f, 1, kOhm)) change = true;
+        const bool pourSecteur = moteurSecteur(e);
+        if (ImGui::RadioButton("À courant continu (pile)", !pourSecteur)) { e.valeur2 = 0.0; change = pourSecteur || change; }
+        if (ImGui::RadioButton("Pour le secteur (ventilateur)", pourSecteur)) { e.valeur2 = 1.0; change = !pourSecteur || change; }
+        const bool secteur = surSecteur(app.circuit)[&e - app.circuit.elems.data()];
+        const double vitesse = vitesseMoteur(e, secteur);
+        if (vitesse != 0.0) {
+            ligne(vitesse > 0 ? "Il tourne dans le sens des aiguilles d'une montre."
+                              : "Il tourne dans le sens inverse des aiguilles d'une montre.");
+            if (!secteur) ImGui::TextDisabled("Inverse le sens du courant : il tournera dans l'autre sens.");
+        } else if (moteurInadapte(e, secteur)) {
+            ligne(secteur ? "Il vibre sans tourner : le courant alternatif change de sens sans arrêt."
+                          : "Il ne tourne pas : il lui faut le courant alternatif du secteur.");
+        } else if (std::fabs(e.i) > 1e-5) {
+            ligne("Tension trop faible : il ne démarre pas.");
+        }
         break;
     }
     case Kind::Lampe: {
@@ -240,32 +257,39 @@ void contenuProprietes(App& app)
         break;
     }
     case Kind::Interrupteur: {
+        int sorte = variante(e);
+        for (int k = 0; k < 3; ++k)
+            if (ImGui::RadioButton(nomComposant(e.kind, k), &sorte, k)) {
+                e.valeur2 = k;
+                e.ferme = (k == 2);
+                change = true;
+            }
+        if (estPoussoir(e)) break;
         if (ImGui::Checkbox("Fermé", &e.ferme)) change = true;
         ImGui::TextDisabled(e.ferme ? "Circuit fermé : le courant peut circuler."
                                     : "Circuit ouvert : aucun courant ne circule.");
         break;
     }
-    case Kind::Amperemetre: {
-        if (e.grillee) {
-            ImGui::TextColored(kRouge, "Fusible fondu : l'intensité a dépassé 10 A.");
-            if (ImGui::SmallButton("Remplacer le fusible")) { e.grillee = false; change = true; }
-        } else {
-            ImGui::TextDisabled("Son fusible fond au-delà de 10 A.");
-        }
+    case Kind::Voltmetre:
+    case Kind::Amperemetre:
+    case Kind::Multimetre:
+        if (reglerMultimetre(e)) change = true;
         break;
-    }
     default:
         ImGui::TextDisabled("Ce dipôle n'a pas de réglage.");
         break;
     }
 
-    ImGui::Separator();
-    ImGui::Text("Mesures");
-    ImGui::BulletText("U = %s", fmtTension(std::fabs(e.u)).c_str());
-    ImGui::BulletText("I = %s", fmtIntensite(std::fabs(e.i)).c_str());
-    if (!estGenerateur(e.kind) && e.rEff > 0 && e.rEff < 1e6)
-        ImGui::BulletText("R = %s", fmtResistance(e.rEff).c_str());
-    ImGui::BulletText("P = %s", fmtPuissance(std::fabs(e.p)).c_str());
+    // Un appareil de mesure a son propre écran : c'est à l'élève de l'y lire.
+    if (!estAppareil(e.kind)) {
+        ImGui::Separator();
+        ImGui::Text("Mesures");
+        ImGui::BulletText("U = %s", fmtTension(std::fabs(e.u)).c_str());
+        ImGui::BulletText("I = %s", fmtIntensite(std::fabs(e.i)).c_str());
+        if (!estGenerateur(e.kind) && e.rEff > 0 && e.rEff < 1e6)
+            ImGui::BulletText("R = %s", fmtResistance(e.rEff).c_str());
+        ImGui::BulletText("P = %s", fmtPuissance(std::fabs(e.p)).c_str());
+    }
 
     ImGui::Separator();
     // Au doigt, ni touche R ni clic droit : les deux gestes ont leur bouton.
@@ -325,7 +349,7 @@ void panneauMesures(App& app)
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             const bool selectionne = (k == app.selection);
-            if (ImGui::Selectable((e.nom + " (" + nomKind(e.kind) + ")").c_str(), selectionne,
+            if (ImGui::Selectable((e.nom + " (" + nomComposant(e.kind, variante(e)) + ")").c_str(), selectionne,
                                   ImGuiSelectableFlags_SpanAllColumns))
                 app.selection = k;
             ImGui::TableNextColumn(); ImGui::TextUnformatted(fmtTension(std::fabs(e.u)).c_str());

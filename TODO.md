@@ -45,13 +45,12 @@ Essayé le 31/12/2026 sur une Galaxy Tab A 10.1 (SM-T580, Android 8.1, Chrome 13
 - [ ] Renommer un composant (la saisie manque).
 - [ ] Sélection multiple, déplacement et copie en bloc.
 - [ ] Signaler deux composants superposés (aucun avertissement aujourd'hui).
-- [ ] Annuler / Refaire pour les réglages du multimètre.
 - [ ] Demander confirmation avant de perdre un montage non enregistré (bureau).
 
 ### Composants (§ 6.2)
 - [ ] Résistance : **code couleurs** affiché et modifiable.
 - [ ] Résistance variable (potentiomètre) et diode.
-- [ ] Buzzer ; moteur qui tourne à l'écran, avec force contre-électromotrice.
+- [ ] Buzzer ; force contre-électromotrice du moteur.
 - [ ] Couleur de la DEL ; fil résistant (exercice du fil de 100 m).
 - [ ] Bonus : photorésistance et thermistance.
 
