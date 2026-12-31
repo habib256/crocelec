@@ -21,19 +21,20 @@ Corrigé le 31/12/2026, avec un test de recette pour ce qui relève du calcul.
 
 ## 2. En classe sur les tablettes
 
-- [ ] **[prof] Essai sur une vraie Galaxy Tab 4** : fluidité avec 25 dipôles
-      (30 images/s visées), chargement en moins de 10 s, montage complet au doigt,
-      texte lisible. (critères 16 à 18)
+Essayé le 31/12/2026 sur une Galaxy Tab A 10.1 (SM-T580, Android 8.1, Chrome 138).
+
+- [x] Fluidité : 30 images/s ou plus avec 26 dipôles ; chargement en 5 s environ.
+- [x] Un seul appui pour changer d'onglet ; un composant lâché près d'un fil s'y insère.
+- [x] Hors ligne après la première visite ; fichiers versionnés. (critère 17)
+- [x] Écran redessiné seulement si quelque chose change. (§ 8.1)
+- [x] Tenue debout : un panneau à la fois, réglages en bas ; suit la rotation.
+- [x] Pavé numérique pour les réglages (bouton « 123 »).
+- [ ] À essayer au doigt : zoom à deux doigts, enregistrer et rouvrir un montage,
+      saisie du nom du CSV, de la durée et du prix du kWh.
+- [ ] **[prof]** Un vrai montage complet, par un élève. (critère 18)
+- [ ] **[prof]** Essai sur une Galaxy Tab 4, plus ancienne, si le collège en a.
 - [ ] **[prof]** Vérifier que le réseau du collège laisse passer `github.io`.
-- [ ] **Hors ligne après la première visite** (service worker). En profiter pour
-      versionner les fichiers : juste après une mise à jour, le navigateur peut
-      mélanger ancien et nouveau. (critère 17)
-- [ ] **Ne redessiner que si quelque chose change** ; aujourd'hui l'écran est
-      redessiné en permanence, ce qui coûte de la batterie. (§ 8.1)
-- [ ] **Disposition « Tablette »** : un panneau à la fois, onglets en bas, boutons
-      d'au moins 44 px, automatique sous 1 300 px de large. À ajuster après l'essai. (§ 7)
-- [ ] **Clavier virtuel** : il ne s'ouvre pas pour le nom du CSV, la durée ni le prix
-      du kWh. Le nom du montage passe déjà par la saisie du navigateur.
+- [ ] Boutons d'au moins 44 px, onglets compris. (§ 7)
 - [ ] Reprise après rechargement : elle garde le montage, mais perd les relevés.
 
 ## 3. Finir les lots 5e, 4e et 3e
@@ -106,8 +107,8 @@ Corrigé le 31/12/2026, avec un test de recette pour ce qui relève du calcul.
 
 ## Ordre conseillé
 
-1. L'essai sur tablette, pendant que se font le hors ligne et le redessin à la demande.
-2. La disposition « Tablette », d'après cet essai.
+1. Un essai en classe, avec des élèves.
+2. Ce que cet essai aura montré.
 3. L'export PNG/SVG et le code couleurs.
 4. La double vue, puis les activités guidées : les deux plus gros morceaux.
 

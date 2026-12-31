@@ -96,6 +96,15 @@ void sauver(croc::App& app, const std::string& chemin)
 // Le plan de travail occupe toute la largeur, sans onglet ; les panneaux du
 // cours se partagent le volet du bas, à la place de l'oscillogramme de
 // Crocodile Clips. On remonte ou on descend la barre horizontale à volonté.
+//
+// Écran en hauteur (tablette tenue debout) : un seul volet, une rangée
+// d'onglets. Côte à côte, les panneaux seraient trop étroits pour leurs tableaux.
+bool enHauteur()
+{
+    const ImVec2 t = ImGui::GetMainViewport()->WorkSize;
+    return t.x < t.y;
+}
+
 void construireDisposition(ImGuiID dockspace, bool simple)
 {
     ImGui::DockBuilderRemoveNode(dockspace);
@@ -104,8 +113,8 @@ void construireDisposition(ImGuiID dockspace, bool simple)
 
     ImGuiID centre = dockspace;
     const ImGuiID bas = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, simple ? 0.30f : 0.38f, nullptr, &centre);
-    ImGuiID basDroite = 0;
-    const ImGuiID basGauche = ImGui::DockBuilderSplitNode(bas, ImGuiDir_Left, 0.5f, nullptr, &basDroite);
+    ImGuiID basDroite = bas, basGauche = bas;
+    if (!enHauteur()) basGauche = ImGui::DockBuilderSplitNode(bas, ImGuiDir_Left, 0.5f, nullptr, &basDroite);
 
     ImGui::DockBuilderDockWindow("Schéma", centre);
     if (ImGuiDockNode* n = ImGui::DockBuilderGetNode(centre))
@@ -257,6 +266,7 @@ int main(int, char**)
 
     ImGui_ImplGlfw_InitForOpenGL(fenetre, true);
 #ifdef __EMSCRIPTEN__
+    croc::web::preparerAffichage();
     ImGui_ImplGlfw_InstallEmscriptenCallbacks(fenetre, "#canvas"); // suit la taille de la page
 #endif
     ImGui_ImplOpenGL3_Init(glsl_version);
@@ -285,11 +295,45 @@ int main(int, char**)
         if (glfwGetWindowAttrib(fenetre, GLFW_ICONIFIED)) { glfwWaitEventsTimeout(0.1); return; }
 #endif
 
+        // On ne redessine que s'il y a une raison (§ 8.1) : à pleine vitesse
+        // pendant un geste et juste après, 30 images par seconde quand seul le
+        // courant bouge, 2 sinon. La batterie de la tablette en dépend.
+        {
+            static double actifJusqua = 2.0, derniere = -1.0;
+            static int lAvant = 0, hAvant = 0;
+            const double t = glfwGetTime();
+            int l = 0, h = 0;
+            glfwGetFramebufferSize(fenetre, &l, &h);
+            bool evenement = ImGui::GetCurrentContext()->InputEventsQueue.Size > 0 ||
+                             ImGui::GetIO().MouseDown[0] || l != lAvant || h != hAvant;
+#ifdef __EMSCRIPTEN__
+            evenement = evenement || croc::web::gesteEnAttente();
+#endif
+            lAvant = l;
+            hAvant = h;
+            if (evenement) actifJusqua = t + 0.6;
+            const bool anime = !app.pause && (app.compteurEnMarche ||
+                                              (app.reglages.animerCourant && app.diag.boucleFermee));
+            const double attente = (t < actifJusqua ? 0.0 : anime ? 0.030 : 0.5) - (t - derniere);
+            if (attente > 0.0) {
+#ifndef __EMSCRIPTEN__
+                glfwWaitEventsTimeout(attente);
+#endif
+                return;
+            }
+            derniere = t;
+        }
+
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
+#ifdef __EMSCRIPTEN__
+        // Un doigt ne survole rien avant d'appuyer. Sans cette précision, il
+        // faut deux appuis pour changer d'onglet.
+        ImGui::GetIO().AddMouseSourceEvent(croc::web::tactile() ? ImGuiMouseSource_TouchScreen : ImGuiMouseSource_Mouse);
+#endif
         ImGui::NewFrame();
 
-        app.tempsAnim += ImGui::GetIO().DeltaTime;
+        if (!app.pause) app.tempsAnim += ImGui::GetIO().DeltaTime;
         app.avancerCompteur(ImGui::GetIO().DeltaTime);
 
         const ImGuiID dockspace = ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
@@ -299,6 +343,25 @@ int main(int, char**)
                 construireDisposition(dockspace, app.reglages.modeSimple);
             dispositionFaite = true;
         }
+#ifdef __EMSCRIPTEN__
+        // La tablette a tourné : les panneaux se rangent autrement.
+        // Android passe par des tailles intermédiaires : on attend la dernière.
+        static bool debout = enHauteur();
+        static ImVec2 tailleVue;
+        static int stable = 0;
+        static bool cadrer = false;
+        const ImVec2 taille = ImGui::GetMainViewport()->WorkSize;
+        stable = taille.x == tailleVue.x && taille.y == tailleVue.y ? stable + 1 : 0;
+        if (taille.x != tailleVue.x) cadrer = true;
+        tailleVue = taille;
+        if (debout != enHauteur() && stable >= 8) {
+            debout = enHauteur();
+            construireDisposition(dockspace, app.reglages.modeSimple);
+            stable = 0;
+            cadrer = true;
+        }
+        if (cadrer && stable >= 3) { cadrer = false; app.ajusterVue = true; }
+#endif
 
         // Un montage de TP a besoin d'un panneau du mode complet : on l'ouvre.
         // Le focus attend que les panneaux soient en place.
@@ -455,8 +518,12 @@ int main(int, char**)
         // La saisie du navigateur : la seule qui ouvre le clavier d'une tablette.
         if (demandeEnregistrer) {
             demandeEnregistrer = false;
-            std::string nom = croc::web::demanderNom(app.fichierCourant.empty() ? "montage.croc" : app.fichierCourant);
-            if (!nom.empty()) {
+            croc::web::demander("enregistrer", "Nom du fichier :",
+                                app.fichierCourant.empty() ? "montage.croc" : app.fichierCourant, false);
+        }
+        {
+            std::string nom;
+            if (croc::web::reponse("enregistrer", nom) && !nom.empty()) {
                 if (nom.size() < 5 || nom.compare(nom.size() - 5, 5, ".croc") != 0) nom += ".croc";
                 sauver(app, nom);
             }
@@ -478,6 +545,7 @@ int main(int, char**)
             static bool proposer = !secours.empty();
             static double prochaine = 0.0;
             if (proposer) { ImGui::OpenPopup("Montage retrouvé"); proposer = false; }
+            ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
             if (ImGui::BeginPopupModal("Montage retrouvé", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
                 ImGui::TextUnformatted("Un montage n'avait pas été terminé sur cet appareil.");
                 if (ImGui::Button("Le reprendre")) {

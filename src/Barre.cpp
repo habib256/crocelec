@@ -299,8 +299,11 @@ void barreEtat(App& app)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, kBeige);
+    // Écran étroit : deux lignes, réservées d'avance pour que le plan de travail
+    // ne bouge pas au gré des messages.
+    const bool etroit = ImGui::GetMainViewport()->Size.x < 45.0f * ImGui::GetFontSize();
     if (ImGui::BeginViewportSideBar("##etat", ImGui::GetMainViewport(), ImGuiDir_Down,
-                                    ImGui::GetTextLineHeight() + 9.0f, kFlagsBarre)) {
+                                    ImGui::GetTextLineHeight() * (etroit ? 2.0f : 1.0f) + 9.0f, kFlagsBarre)) {
         const char* f1 = "Pour Aide, appuyer sur F1.";
         // Dans l'ordre : l'aide de l'icône survolée, ce qui vient d'arriver
         // (quelques secondes), puis ce qu'il y a à faire.
@@ -313,9 +316,11 @@ void barreEtat(App& app)
         const std::string conseil = app.reglages.conseils ? app.conseil() : "";
         if (texte.empty() && !geste && ImGui::GetTime() - depuis < 5.0) texte = message;
         if (texte.empty()) texte = conseil.empty() ? message : conseil;
+        ImGui::PushTextWrapPos(etroit ? 0.0f : -1.0f);
         ImGui::TextUnformatted(texte.empty() ? f1 : texte.c_str());
+        ImGui::PopTextWrapPos();
         const float x = ImGui::GetWindowWidth() - ImGui::CalcTextSize(f1).x - 12.0f;
-        if (!texte.empty() && ImGui::GetItemRectSize().x + 30.0f < x) {
+        if (!etroit && !texte.empty() && ImGui::GetItemRectSize().x + 30.0f < x) {
             ImGui::SameLine(x);
             ImGui::TextDisabled("%s", f1);
         }

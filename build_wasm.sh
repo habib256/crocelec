@@ -12,7 +12,10 @@ emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=MinSizeRel
 cmake --build build-web -j 4
 
 mkdir -p build-web/site
-cp web/page.html build-web/site/index.html
+# L'empreinte des fichiers sert de numéro de version (voir web/sw.js).
+version=$(cat web/page.html web/sw.js build-web/crocelec.js build-web/crocelec.wasm | cksum | cut -d' ' -f1)
+sed "s/@VERSION@/$version/g" web/page.html > build-web/site/index.html
+sed "s/@VERSION@/$version/g" web/sw.js > build-web/site/sw.js
 cp build-web/crocelec.js build-web/crocelec.wasm build-web/site/
 # Les licences accompagnent le site : CrocElec, ImGui et la police.
 {
