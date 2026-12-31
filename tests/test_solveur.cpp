@@ -77,6 +77,8 @@ void construire(const char* titre, Circuit& c)
 
 } // namespace
 
+static Elem ouvert(Elem e) { e.ferme = false; return e; }
+
 int main()
 {
     std::printf("CrocElec — recette du solveur\n\n");
@@ -599,6 +601,106 @@ int main()
         verifie("Circuit complet : aucune extremite libre", (double)extremitesLibres(s).size(), 0, 0.1, "");
         s.ajouter(faire(Kind::Lampe, {20, 0}, {24, 0}, 6.0, 0.6));
         verifie("Lampe posee a part : deux extremites libres", (double)extremitesLibres(s).size(), 2, 0.1, "");
+    }
+
+    // ── Ce que l'élève lit : série ou dérivation, erreurs de branchement ─
+    {
+        std::printf("\nLecture du circuit\n");
+        const struct { const char* titre; int circuits; int noeuds; } attendus[] = {
+            {"Loi d'Ohm", 1, 0}, {"conducteur ohmique", 1, 0}, {"Mesure au multim", 1, 0},
+            {"Applications", 3, 0}, {"Deux lampes en d", 1, 2}, {"Circuit mixte", 1, 2},
+        };
+        for (const auto& a : attendus) {
+            Circuit c;
+            construire(a.titre, c);
+            resoudre(c);
+            verifie(std::string(a.titre) + " : circuits fermes", c.net.nbCircuits, a.circuits, 0.1, "");
+            verifie(std::string(a.titre) + " : noeuds", c.nbNoeudsDeDerivation(), a.noeuds, 0.1, "");
+        }
+        // Dans chaque montage livré : même intensité partout dans une boucle
+        // simple, et aucun reproche sur les branchements.
+        int inegaux = 0, reproches = 0;
+        for (const Exemple& ex : exemples()) {
+            Circuit c;
+            ex.construire(c);
+            reproches += !resoudre(c).branchement.empty();
+            for (const Elem& x : c.elems) for (const Elem& y : c.elems) {
+                if (x.circuit < 0 || x.circuit != y.circuit) continue;
+                bool serie = true;
+                for (const Elem& z : c.elems)
+                    if (z.circuit == x.circuit && (c.net.derivation[z.na] || c.net.derivation[z.nb])) serie = false;
+                if (serie && std::fabs(std::fabs(x.i) - std::fabs(y.i)) > 1e-3 * std::fabs(x.i) + 1e-9) ++inegaux;
+            }
+        }
+        verifie("Montages livres : intensites inegales en serie", inegaux, 0, 0.1, "");
+        verifie("Montages livres : appareils mal branches", reproches, 0, 0.1, "");
+
+        // Pile, lampe et un appareil dans la même boucle ; un second sur la lampe.
+        auto montage = [&](Elem enSerie) {
+            Circuit c;
+            c.ajouter(faire(Kind::Pile, {0, 4}, {0, 0}, 4.5, 0.0));
+            c.ajouter(faire(Kind::Lampe, {0, 0}, {4, 0}, 6.0, 0.6));
+            enSerie.a = {4, 0};
+            enSerie.b = {8, 0};
+            c.ajouter(enSerie);
+            c.ajouter(faire(Kind::Fil, {8, 0}, {8, 4}));
+            c.ajouter(faire(Kind::Fil, {8, 4}, {0, 4}));
+            return c;
+        };
+        auto contient = [](const std::string& s, const char* m) { return s.find(m) != std::string::npos; };
+        const Elem fil = faire(Kind::Fil, {}, {});
+        {
+            Circuit c = montage(fil);
+            c.ajouter(faire(Kind::Lampe, {20, 0}, {24, 0}, 6.0, 0.6));       // posée à part
+            c.ajouter(faire(Kind::Lampe, {4, 0}, {4, -4}, 6.0, 0.6));        // reliée d'un seul côté
+            resoudre(c);
+            verifieVrai("Lampes non reliees : le circuit reste en serie", c.estEnSerie() && c.net.nbCircuits == 1, true);
+            verifieVrai("Lampe non reliee : dans aucun circuit", c.elems[5].circuit == -1 && c.elems[6].circuit == -1, true);
+        }
+        for (Kind k : {Kind::Voltmetre, Kind::Multimetre}) {
+            const std::string nom = nomKind(k);
+            Circuit c = montage(faire(k, {}, {}));
+            verifieVrai(nom + " en serie : signale", contient(resoudre(c).branchement, "EN DÉRIVATION"), true);
+            Circuit d = montage(fil);
+            d.ajouter(faire(k, {0, 0}, {4, 0}));                             // sur la lampe
+            verifieVrai(nom + " en derivation : rien a redire", resoudre(d).branchement.empty(), true);
+            Circuit p;                                                       // sur la pile seule
+            p.ajouter(faire(Kind::Pile, {0, 4}, {0, 0}, 4.5, 0.0));
+            p.ajouter(faire(k, {0, 0}, {0, 4}));
+            verifieVrai(nom + " sur une pile seule : rien a redire", resoudre(p).branchement.empty(), true);
+            Circuit o = montage(ouvert(faire(Kind::Interrupteur, {}, {})));
+            o.ajouter(faire(k, {4, 0}, {8, 0}));                             // sur l'interrupteur ouvert
+            verifieVrai(nom + " sur un interrupteur ouvert : rien a redire", resoudre(o).branchement.empty(), true);
+        }
+        {
+            Circuit c = montage(fil);
+            const int a = c.ajouter(faire(Kind::Amperemetre, {0, 0}, {4, 0}));
+            const Diagnostic d = resoudre(c);
+            std::string tout;
+            for (const std::string& m : d.messages) tout += m;
+            verifieVrai("Amperemetre en derivation : son fusible fond", c.elems[a].grillee, true);
+            verifieVrai("Amperemetre en derivation : le message le nomme", contient(tout, "A1") && !contient(tout, "G1"), true);
+            verifieVrai("Amperemetre en derivation : la lampe se rallume", c.elems[1].allume && !d.courtCircuit, true);
+        }
+        {
+            // Une autre lampe limite le courant : rien ne fond, mais c'est une erreur.
+            Circuit c = montage(faire(Kind::Lampe, {}, {}, 6.0, 0.6));
+            c.ajouter(faire(Kind::Amperemetre, {0, 0}, {4, 0}));
+            verifieVrai("Amperemetre court-circuitant une lampe : signale", contient(resoudre(c).branchement, "L1"), true);
+        }
+        {
+            Circuit c = montage(faire(Kind::Resistance, {}, {}, 1234567.8));
+            Circuit relu;
+            std::string erreur;
+            depuisTexte(relu, versTexte(c), erreur);
+            verifie("Valeur a 8 chiffres relue exactement", relu.elems[2].valeur, 1234567.8, 0.0, "ohm");
+            verifieVrai("Reglage de multimetre invalide : refuse",
+                        depuisTexte(relu, "crocelec 2\ndipole 9 0 4 0 0 1 0 1 0 77 9 20 MM1\n", erreur), false);
+        }
+        verifieVrai("Arrondi : 99,99999 mA s'ecrit 100 mA", fmtIntensite(0.09999999) == fmtIntensite(0.1), true);
+        double lu = 0;
+        verifieVrai("Virgule ecrite et relue", fmtCourt(4.5, 2) == "4,5" && fmtCourt(6.0, 2) == "6" &&
+                                               lireNombre("0,25", lu) && lu == 0.25 && !lireNombre("abc", lu), true);
     }
 
     std::printf("\n%d verifications, %d echec(s)\n", total, echecs);

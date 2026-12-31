@@ -2,6 +2,7 @@
 
 #include "Circuit.h"
 
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -17,6 +18,18 @@ namespace {
 //          type
 const char* kEntete = "crocelec 2";
 
+// L'écriture la plus courte qui se relit à l'identique : « 0.6 » reste 0.6,
+// et 1234567.8 n'est pas arrondi.
+std::string exact(double v)
+{
+    char b[40];
+    for (int chiffres = 6; chiffres <= 17; ++chiffres) {
+        std::snprintf(b, sizeof b, "%.*g", chiffres, v);
+        if (std::strtod(b, nullptr) == v) break;
+    }
+    return b;
+}
+
 } // namespace
 
 std::string versTexte(const Circuit& c)
@@ -27,9 +40,9 @@ std::string versTexte(const Circuit& c)
     for (const Elem& e : c.elems) {
         f << "dipole " << (int)e.kind << ' '
           << e.a.x << ' ' << e.a.y << ' ' << e.b.x << ' ' << e.b.y << ' '
-          << e.valeur << ' ' << e.valeur2 << ' '
+          << exact(e.valeur) << ' ' << exact(e.valeur2) << ' '
           << (e.ferme ? 1 : 0) << ' ' << (e.grillee ? 1 : 0) << ' '
-          << (int)e.mode << ' ' << (int)e.borne << ' ' << e.calibre << ' '
+          << (int)e.mode << ' ' << (int)e.borne << ' ' << exact(e.calibre) << ' '
           << (e.nom.empty() ? "-" : e.nom) << '\n';
     }
     return f.str();
@@ -87,6 +100,10 @@ bool depuisTexte(Circuit& c, const std::string& texte, std::string& erreur)
             double calibre = 20.0;
             is >> mode >> borne >> calibre;
             if (is) {
+                if (mode < 0 || mode > 2 || borne < 0 || borne > 1 || !(calibre > 0)) {
+                    erreur = "réglage de multimètre invalide : " + ligne;
+                    return false;
+                }
                 e.mode = (ModeMultimetre)mode;
                 e.borne = (BorneMultimetre)borne;
                 e.calibre = calibre;

@@ -35,7 +35,7 @@ Chaque push sur `main` met le site à jour, si la recette passe
 ## Recette
 
 ```bash
-./build/crocelec_tests      # 136 vérifications chiffrées, tirées des cours
+./build/crocelec_tests      # 168 vérifications chiffrées, tirées des cours
 ```
 
 Chaque test reprend une valeur écrite dans un chapitre : 9 V et cinq lampes en
@@ -140,3 +140,11 @@ tests/            recette chiffrée, sans interface
 
 Dear ImGui n'est pas versionné : `setup_imgui.sh` le récupère au commit épinglé
 dans `imgui_pin.env`.
+
+## Auteur et licence
+
+© 2026 Arnaud Verhille, professeur de physique-chimie.
+
+CrocElec est un logiciel libre, distribué sous licence
+[GNU GPL version 3](LICENSE), sans aucune garantie. Dear ImGui (MIT), GLFW (zlib)
+et la police DejaVu gardent leurs propres licences.

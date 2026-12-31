@@ -49,6 +49,31 @@ void ligne(const char* format, ...)
     va_end(args);
 }
 
+// Curseur et réglage à glisser, écrits avec une virgule. ImGui ne connaît que
+// le point : on lui donne le texte déjà fait, et on arrondit nous-mêmes.
+bool arrondir(double& valeur, float v, int dec)
+{
+    const double pas = std::pow(10.0, dec);
+    valeur = std::round(v * pas) / pas;
+    return true;
+}
+
+bool curseur(const char* nom, double& valeur, float mini, float maxi, int dec, const char* unite, bool log = false)
+{
+    float v = (float)valeur;
+    const std::string texte = fmtCourt(valeur, dec) + " " + unite;
+    return ImGui::SliderFloat(nom, &v, mini, maxi, texte.c_str(), log ? ImGuiSliderFlags_Logarithmic : 0) &&
+           arrondir(valeur, v, dec);
+}
+
+bool glisseur(const char* nom, double& valeur, float mini, float maxi, int dec, const char* unite)
+{
+    float v = (float)valeur;
+    const std::string texte = fmtCourt(valeur, dec) + " " + unite;
+    return ImGui::DragFloat(nom, &v, 1.0f, mini, maxi, texte.c_str(), ImGuiSliderFlags_AlwaysClamp) &&
+           arrondir(valeur, v, dec);
+}
+
 } // namespace
 
 // ── Propriétés ───────────────────────────────────────────────────────────
@@ -80,24 +105,19 @@ void contenuProprietes(App& app)
     bool change = false;
     switch (e.kind) {
     case Kind::Pile: {
-        float v = (float)e.valeur;
-        if (ImGui::SliderFloat("Tension (V)", &v, 0.0f, 24.0f, "%.2f V")) { e.valeur = v; change = true; }
+        if (curseur("Tension", e.valeur, 0.0f, 24.0f, 2, "V")) change = true;
         ImGui::TextDisabled("Piles usuelles :");
         const double usuelles[] = {1.5, 4.5, 6.0, 9.0, 12.0};
         for (double u : usuelles) {
             ImGui::SameLine();
-            char lib[16];
-            std::snprintf(lib, sizeof lib, "%.1f V", u);
-            if (ImGui::SmallButton(lib)) { e.valeur = u; change = true; }
+            if (ImGui::SmallButton((fmtCourt(u, 1) + " V").c_str())) { e.valeur = u; change = true; }
         }
-        float r = (float)e.valeur2;
-        if (ImGui::SliderFloat("Résistance interne (ohm)", &r, 0.0f, 5.0f, "%.2f")) { e.valeur2 = r; change = true; }
+        if (curseur("Résistance interne", e.valeur2, 0.0f, 5.0f, 2, kOhm)) change = true;
         ImGui::TextDisabled("0 = pile idéale : les valeurs collent au calcul du cours.");
         break;
     }
     case Kind::Resistance: {
-        float v = (float)e.valeur;
-        if (ImGui::DragFloat("Résistance (ohm)", &v, 1.0f, 0.1f, 100000.0f, "%.1f")) { e.valeur = std::max(0.1f, v); change = true; }
+        if (glisseur("Résistance", e.valeur, 0.1f, 100000.0f, 1, kOhm)) change = true;
         const double usuelles[] = {10, 33, 82, 100, 270, 350, 1000};
         for (double r : usuelles) {
             ImGui::SameLine(0.0f, 4.0f);
@@ -108,16 +128,14 @@ void contenuProprietes(App& app)
         break;
     }
     case Kind::Moteur: {
-        float v = (float)e.valeur;
-        if (ImGui::DragFloat("Résistance (ohm)", &v, 1.0f, 0.5f, 10000.0f, "%.1f")) { e.valeur = std::max(0.5f, v); change = true; }
+        if (glisseur("Résistance", e.valeur, 0.5f, 10000.0f, 1, kOhm)) change = true;
         break;
     }
     case Kind::Lampe: {
-        float un = (float)e.valeur, pn = (float)e.valeur2;
         // Échelle logarithmique : de la lampe de poche (6 V) à l'ampoule
         // de la maison (230 V / 60 W) sur le même curseur.
-        if (ImGui::SliderFloat("Tension nominale (V)", &un, 1.0f, 230.0f, "%.1f V", ImGuiSliderFlags_Logarithmic)) { e.valeur = un; change = true; }
-        if (ImGui::SliderFloat("Puissance nominale (W)", &pn, 0.05f, 100.0f, "%.2f W", ImGuiSliderFlags_Logarithmic)) { e.valeur2 = pn; change = true; }
+        if (curseur("Tension nominale", e.valeur, 1.0f, 230.0f, 1, "V", true)) change = true;
+        if (curseur("Puissance nominale", e.valeur2, 0.05f, 100.0f, 2, "W", true)) change = true;
         ImGui::TextDisabled("Résistance nominale : %s", fmtResistance(e.valeur * e.valeur / std::max(1e-6, e.valeur2)).c_str());
         if (const double eclat = eclatLampe(e); eclat > 0.0) {
             if (eclat < 0.9)       ligne("Sous-tension : elle brille faiblement.");
@@ -132,9 +150,9 @@ void contenuProprietes(App& app)
         break;
     }
     case Kind::Del: {
-        float seuil = (float)e.valeur, imax = (float)(e.valeur2 * 1000.0);
-        if (ImGui::SliderFloat("Tension de seuil (V)", &seuil, 1.5f, 3.5f, "%.2f V")) { e.valeur = seuil; change = true; }
-        if (ImGui::SliderFloat("Intensité maximale (mA)", &imax, 5.0f, 100.0f, "%.0f mA")) { e.valeur2 = imax / 1000.0; change = true; }
+        double milli = e.valeur2 * 1000.0;
+        if (curseur("Tension de seuil", e.valeur, 1.5f, 3.5f, 2, "V")) change = true;
+        if (curseur("Intensité maximale", milli, 5.0f, 100.0f, 0, "mA")) { e.valeur2 = milli / 1000.0; change = true; }
         if (e.grillee) {
             ImGui::TextColored(kRouge, "DEL grillée : il lui faut une résistance de protection.");
             if (ImGui::SmallButton("Remplacer")) { e.grillee = false; change = true; }
@@ -165,11 +183,7 @@ void contenuProprietes(App& app)
         break;
     }
     case Kind::Fusible: {
-        float imax = (float)e.valeur;
-        if (ImGui::SliderFloat("Intensité maximale (A)", &imax, 0.05f, 20.0f, "%.2f A", ImGuiSliderFlags_Logarithmic)) {
-            e.valeur = imax;
-            change = true;
-        }
+        if (curseur("Intensité maximale", e.valeur, 0.05f, 20.0f, 2, "A", true)) change = true;
         const double usuels[] = {0.1, 0.5, 1, 5, 10};
         for (double a : usuels) {
             ImGui::SameLine(0.0f, 4.0f);
@@ -203,6 +217,15 @@ void contenuProprietes(App& app)
         if (ImGui::Checkbox("Fermé", &e.ferme)) change = true;
         ImGui::TextDisabled(e.ferme ? "Circuit fermé : le courant peut circuler."
                                     : "Circuit ouvert : aucun courant ne circule.");
+        break;
+    }
+    case Kind::Amperemetre: {
+        if (e.grillee) {
+            ImGui::TextColored(kRouge, "Fusible fondu : l'intensité a dépassé 10 A.");
+            if (ImGui::SmallButton("Remplacer le fusible")) { e.grillee = false; change = true; }
+        } else {
+            ImGui::TextDisabled("Son fusible fond au-delà de 10 A.");
+        }
         break;
     }
     default:
@@ -305,28 +328,59 @@ void panneauLois(App& app)
         return;
     }
 
-    const int noeuds = c.nbNoeudsDeDerivation();
-    if (noeuds == 0) {
-        ImGui::TextColored(kVert, "Circuit en série");
-        ImGui::TextDisabled("Une seule boucle : le courant n'a qu'un seul chemin.");
-    } else {
-        ImGui::TextColored(kVert, "Circuit avec dérivation");
-        ImGui::TextDisabled("%d nœud%s : le courant se divise.", noeuds, noeuds > 1 ? "s" : "");
+    if (app.diag.courtCircuit) {
+        ImGui::PushStyleColor(ImGuiCol_Text, kRouge);
+        ligne("Court-circuit : le courant évite les récepteurs. Corrige-le pour retrouver les lois du circuit.");
+        ImGui::PopStyleColor();
+        ImGui::End();
+        return;
     }
-    ImGui::Separator();
+    if (c.net.nbCircuits == 0)
+        ligne("Aucun circuit fermé pour l'instant : relie les composants en boucle.");
 
-    // ── Unicité de l'intensité en série ──────────────────────────────────
-    if (noeuds == 0 && app.diag.boucleFermee) {
-        double imin = 1e30, imax = -1e30;
-        int nb = 0;
+    // Circuit par circuit : deux montages posés côte à côte n'ont aucune
+    // raison d'avoir la même intensité.
+    const std::vector<std::vector<int>> groupes = c.groupesParalleles();
+    for (int n = 0; n < c.net.nbCircuits; ++n) {
+        std::vector<int> noeuds;
+        std::string noms;
+        double imin = 1e30, imax = 0, uGen = 0, uRecepteurs = 0;
+        bool aGenerateur = false;
         for (const Elem& e : c.elems) {
-            if (e.kind == Kind::Fil || e.kind == Kind::Voltmetre) continue;
-            const double v = std::fabs(e.i);
-            imin = std::min(imin, v);
-            imax = std::max(imax, v);
-            ++nb;
+            if (e.circuit != n) continue;
+            for (int nd : {e.na, e.nb}) {
+                int branches = 0;
+                for (const Elem& x : c.elems)
+                    if (x.circuit == n) branches += (x.na == nd) + (x.nb == nd);
+                if (branches >= 3 && std::find(noeuds.begin(), noeuds.end(), nd) == noeuds.end()) noeuds.push_back(nd);
+            }
+            imin = std::min(imin, std::fabs(e.i));
+            imax = std::max(imax, std::fabs(e.i));
+            if (estGenerateur(e.kind)) {
+                // Une pile montée à l'envers reçoit de l'énergie : sa tension
+                // se retranche au lieu de s'ajouter.
+                uGen += (e.p <= 0) ? std::fabs(e.u) : -std::fabs(e.u);
+                aGenerateur = true;
+            } else if (estRecepteur(e.kind)) {
+                uRecepteurs += std::fabs(e.u);
+            }
+            if (estGenerateur(e.kind) || estRecepteur(e.kind)) noms += (noms.empty() ? "" : ", ") + e.nom;
         }
-        if (nb > 0) {
+
+        ImGui::PushStyleColor(ImGuiCol_Text, kVert);
+        if (c.net.nbCircuits > 1)
+            ligne("Circuit %d %s (%s)", n + 1, noeuds.empty() ? "en série" : "avec dérivation", noms.c_str());
+        else
+            ligne("%s", noeuds.empty() ? "Circuit en série" : "Circuit avec dérivation");
+        ImGui::PopStyleColor();
+        ImGui::PushStyleColor(ImGuiCol_Text, kGris);
+        if (noeuds.empty()) ligne("Une seule boucle : le courant n'a qu'un seul chemin.");
+        else                ligne("%d nœuds : le courant se divise.", (int)noeuds.size());
+        ImGui::PopStyleColor();
+        ImGui::Separator();
+        const bool courant = imax > 1e-6;
+
+        if (noeuds.empty() && courant) {
             ImGui::Text("Unicité de l'intensité");
             ImGui::Indent();
             ligne("I = %s en tout point de la boucle", fmtIntensite(imax).c_str());
@@ -334,73 +388,54 @@ void panneauLois(App& app)
                     "Les intensités diffèrent : vérifie le montage.");
             ImGui::Unindent();
             ImGui::Spacing();
+
+            if (aGenerateur) {
+                ImGui::Text("Additivité des tensions");
+                ImGui::Indent();
+                ligne("U générateur = %s", fmtTension(uGen).c_str());
+                ligne("somme des U des récepteurs = %s", fmtTension(uRecepteurs).c_str());
+                verdict(proche(uGen, uRecepteurs, 2e-2),
+                        "La tension du générateur se partage entre les récepteurs.",
+                        "Écart : il reste de la tension ailleurs (appareil de mesure).");
+                ImGui::Unindent();
+                ImGui::Spacing();
+            }
         }
 
-        // ── Additivité des tensions ──────────────────────────────────────
-        double uGen = 0, uRecepteurs = 0;
-        bool aGenerateur = false;
-        for (const Elem& e : c.elems) {
-            if (estGenerateur(e.kind)) { uGen += std::fabs(e.u); aGenerateur = true; }
-            else if (e.kind == Kind::Lampe || e.kind == Kind::Resistance ||
-                     e.kind == Kind::Moteur || e.kind == Kind::Del || e.kind == Kind::Materiau)
-                uRecepteurs += std::fabs(e.u);
-        }
-        if (aGenerateur) {
-            ImGui::Text("Additivité des tensions");
+        if (!noeuds.empty() && courant) {
+            ImGui::Text("Loi des nœuds");
             ImGui::Indent();
-            ligne("U générateur = %s", fmtTension(uGen).c_str());
-            ligne("somme des U des récepteurs = %s", fmtTension(uRecepteurs).c_str());
-            verdict(proche(uGen, uRecepteurs, 2e-2),
-                    "La tension du générateur se partage entre les récepteurs.",
-                    "Écart : il reste de la tension ailleurs (interrupteur ouvert, appareil de mesure).");
+            for (int m = 0; m < (int)noeuds.size() && m < 6; ++m) {
+                double entrants = 0, sortants = 0;
+                for (const Elem& e : c.elems) {
+                    if (e.kind == Kind::Fil || e.na == e.nb) continue;
+                    if (e.na == noeuds[m])      (e.i > 0 ? sortants : entrants) += std::fabs(e.i);
+                    else if (e.nb == noeuds[m]) (e.i > 0 ? entrants : sortants) += std::fabs(e.i);
+                }
+                if (entrants < 1e-9 && sortants < 1e-9) continue;
+                ligne("Nœud %d : entrants %s = sortants %s", m + 1,
+                      fmtIntensite(entrants).c_str(), fmtIntensite(sortants).c_str());
+                verdict(proche(entrants, sortants, 5e-2), "Le courant se conserve au nœud.", "Déséquilibre au nœud.");
+            }
             ImGui::Unindent();
             ImGui::Spacing();
-        }
-    }
 
-    // ── Loi des nœuds ────────────────────────────────────────────────────
-    if (noeuds > 0) {
-        ImGui::Text("Loi des nœuds");
-        ImGui::Indent();
-        int affiches = 0;
-        for (int nd = 0; nd < c.net.nbNoeuds && affiches < 6; ++nd) {
-            if (!c.estNoeudDeDerivation(nd)) continue;
-            double entrants = 0, sortants = 0;
-            for (const Elem& e : c.elems) {
-                if (e.kind == Kind::Fil) continue;
-                if (e.na == nd) { (e.i > 0 ? sortants : entrants) += std::fabs(e.i); }
-                else if (e.nb == nd) { (e.i > 0 ? entrants : sortants) += std::fabs(e.i); }
-            }
-            if (entrants < 1e-9 && sortants < 1e-9) continue;
-            ligne("Nœud %d : entrants %s = sortants %s", nd + 1,
-                  fmtIntensite(entrants).c_str(), fmtIntensite(sortants).c_str());
-            verdict(proche(entrants, sortants, 5e-2), "Le courant se conserve au nœud.",
-                    "Déséquilibre au nœud.");
-            ++affiches;
-        }
-        ImGui::Unindent();
-        ImGui::Spacing();
-
-        // ── Unicité de la tension en dérivation ─────────────────────────
-        const std::vector<std::vector<int>> groupes = c.groupesParalleles();
-        if (!groupes.empty()) {
-            ImGui::Text("Unicité de la tension en dérivation");
-            ImGui::Indent();
+            bool titreU = false;
             for (const std::vector<int>& g : groupes) {
+                if (c.elems[g[0]].circuit != n) continue;
+                if (!titreU) { ImGui::Text("Unicité de la tension en dérivation"); ImGui::Indent(); titreU = true; }
                 double umin = 1e30, umax = -1e30;
-                std::string noms;
+                std::string liste;
                 for (int k : g) {
                     const double v = std::fabs(c.elems[k].u);
                     umin = std::min(umin, v);
                     umax = std::max(umax, v);
-                    if (!noms.empty()) noms += ", ";
-                    noms += c.elems[k].nom;
+                    liste += (liste.empty() ? "" : ", ") + c.elems[k].nom;
                 }
-                ligne("%s : U = %s", noms.c_str(), fmtTension(umax).c_str());
-                verdict(proche(umin, umax, 1e-2), "Même tension sur chaque branche.",
-                        "Les tensions diffèrent.");
+                ligne("%s : U = %s", liste.c_str(), fmtTension(umax).c_str());
+                verdict(proche(umin, umax, 1e-2), "Même tension sur chaque branche.", "Les tensions diffèrent.");
             }
-            ImGui::Unindent();
+            if (titreU) { ImGui::Unindent(); ImGui::Spacing(); }
         }
     }
 
@@ -506,6 +541,10 @@ void panneauBibliotheque(App& app)
             app.fichierCourant.clear();
             app.ajusterVue = true;
             app.note(std::string("Montage ouvert : ") + ex.titre + " (" + ex.chapitre + ").");
+            app.dipoleSuivi.clear();
+            app.panneauDemande = ex.panneau ? ex.panneau : "";
+            if (ex.panneau && app.reglages.modeSimple)
+                app.note("Ce montage demande le mode complet : il vient de s'ouvrir. Pour en sortir, Options > Mode simple.");
             if (ex.attendu && ex.attendu[0]) app.note(std::string("Attendu : ") + ex.attendu);
             app.recalculer();
         }

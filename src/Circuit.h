@@ -47,6 +47,13 @@ const char* aideKind(Kind k);       // une ligne d'explication pour l'élève
 // Pile et prise secteur : les deux dipôles qui fournissent l'énergie.
 inline bool estGenerateur(Kind k) { return k == Kind::Pile || k == Kind::Prise; }
 
+// Ceux qui reçoivent cette énergie : on les étudie, on en relève les mesures.
+inline bool estRecepteur(Kind k)
+{
+    return k == Kind::Lampe || k == Kind::Resistance || k == Kind::Moteur ||
+           k == Kind::Del || k == Kind::Materiau;
+}
+
 // Matériaux du test conducteur / isolant (6e ch.13). L'indice est rangé dans
 // Elem::valeur, ce qui garde le format de fichier inchangé.
 int         nbMateriaux();
@@ -105,7 +112,15 @@ struct Elem {
     bool   allume = false;  // lampe/DEL qui éclaire
 
     int na = -1, nb = -1;   // nœuds attribués par la netlist
+    int circuit = -1;       // circuit fermé dont il fait partie, -1 : aucun
 };
+
+// Voltmètre, ou multimètre réglé en voltmètre ou en ohmmètre : il ne laisse
+// presque rien passer, et ne compte donc pas comme une branche du circuit.
+bool estVoltmetre(const Elem& e);
+
+// Ampèremètre, ou multimètre dont le shunt est en service : presque un fil.
+bool estAmperemetre(const Elem& e);
 
 // Netlist : le circuit vu comme un graphe. Reconstruite à chaque modification
 // du montage (c'est instantané à cette échelle, et ça évite tout cache faux).
@@ -113,6 +128,8 @@ struct Netlist {
     int nbNoeuds = 0;
     std::vector<Pt>  position;   // un point représentatif par nœud
     std::vector<int> degre;      // nombre d'extrémités de dipôles (fils exclus)
+    int nbCircuits = 0;          // circuits fermés indépendants posés sur le plan de travail
+    std::vector<char> derivation; // le courant se divise à ce nœud (voltmètres exclus)
     std::vector<int> degreTotal; // fils compris — sert au dessin du point de jonction
 };
 
@@ -126,9 +143,11 @@ struct Circuit {
     void construireNetlist();               // remplit net et les na/nb
 
     // Un nœud est un « nœud » au sens du cours (5e ch.8) quand au moins trois
-    // fils s'y rejoignent : c'est là que le courant se divise.
+    // branches d'un même circuit s'y rejoignent : c'est là que le courant se
+    // divise. Un voltmètre ou un composant laissé en l'air ne sont pas des branches.
     bool estNoeudDeDerivation(int noeud) const;
     int  nbNoeudsDeDerivation() const;
+    bool estJonction(int noeud) const;      // trois dipôles s'y touchent : point plein du schéma
 
     // Vrai quand le montage ne comporte aucun nœud de dérivation : une seule
     // boucle, donc « circuit en série » dans les mots du programme.
@@ -139,6 +158,9 @@ struct Circuit {
     std::vector<std::vector<int>> groupesParalleles() const;
 
     std::string nomDisponible(Kind k) const;
+
+private:
+    void trouverCircuits();
 };
 
 // ── Gestes d'édition ─────────────────────────────────────────────────────
@@ -153,5 +175,9 @@ int poser(Circuit& c, const Elem& e);
 
 // Extrémités qui ne touchent rien : ce que l'élève a oublié de relier.
 std::vector<Pt> extremitesLibres(const Circuit& c);
+
+// Vrai si l'appareil n'est relié au reste qu'à travers un récepteur : un
+// voltmètre placé ainsi est en série avec lui, et l'empêche de fonctionner.
+bool enSerieAvecUnRecepteur(const Circuit& c, int index);
 
 } // namespace croc

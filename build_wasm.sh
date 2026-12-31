@@ -14,8 +14,12 @@ cmake --build build-web -j 4
 mkdir -p build-web/site
 cp web/page.html build-web/site/index.html
 cp build-web/crocelec.js build-web/crocelec.wasm build-web/site/
-# Le site redistribue ImGui et la police : leurs licences l'accompagnent.
-cat imgui/LICENSE.txt web/police/LICENSE-DejaVu.txt > build-web/site/licences.txt
+# Les licences accompagnent le site : CrocElec, ImGui et la police.
+{
+    echo "CrocElec — © 2026 Arnaud Verhille — GNU GPL version 3"
+    echo "Code source : https://github.com/habib256/crocelec"
+    for f in LICENSE imgui/LICENSE.txt web/police/LICENSE-DejaVu.txt; do printf '\n\n════ %s ════\n\n' "$f"; cat "$f"; done
+} > build-web/site/licences.txt
 echo "Version web prête : build-web/site/"
 
 if [[ "${1:-}" == "--servir" ]]; then
