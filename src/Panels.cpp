@@ -6,6 +6,10 @@
 #include "App.h"
 #include "Format.h"
 
+#ifdef __EMSCRIPTEN__
+#include "Web.h"
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -58,20 +62,42 @@ bool arrondir(double& valeur, float v, int dec)
     return true;
 }
 
+// Au doigt, un curseur ne permet pas de tomber juste : ce bouton ouvre le
+// clavier de la tablette. Rien de plus à la souris, où Ctrl+clic suffit.
+bool saisirAuDoigt(const char* nom, double& valeur, float mini, float maxi, int dec)
+{
+#ifdef __EMSCRIPTEN__
+    if (!web::tactile()) return false;
+    ImGui::SameLine();
+    ImGui::PushID(nom);
+    const bool clic = ImGui::SmallButton("123");
+    ImGui::PopID();
+    if (clic) web::demander(nom, std::string(nom) + " :", fmtCourt(valeur, dec), true);
+    std::string texte;
+    double lu = 0;
+    if (!web::reponse(nom, texte) || !lireNombre(texte, lu)) return false;
+    return arrondir(valeur, std::clamp((float)lu, mini, maxi), dec);
+#else
+    return false;
+#endif
+}
+
 bool curseur(const char* nom, double& valeur, float mini, float maxi, int dec, const char* unite, bool log = false)
 {
     float v = (float)valeur;
     const std::string texte = fmtCourt(valeur, dec) + " " + unite;
-    return ImGui::SliderFloat(nom, &v, mini, maxi, texte.c_str(), log ? ImGuiSliderFlags_Logarithmic : 0) &&
-           arrondir(valeur, v, dec);
+    const bool glisse = ImGui::SliderFloat(nom, &v, mini, maxi, texte.c_str(), log ? ImGuiSliderFlags_Logarithmic : 0) &&
+                        arrondir(valeur, v, dec);
+    return saisirAuDoigt(nom, valeur, mini, maxi, dec) || glisse;
 }
 
 bool glisseur(const char* nom, double& valeur, float mini, float maxi, int dec, const char* unite)
 {
     float v = (float)valeur;
     const std::string texte = fmtCourt(valeur, dec) + " " + unite;
-    return ImGui::DragFloat(nom, &v, 1.0f, mini, maxi, texte.c_str(), ImGuiSliderFlags_AlwaysClamp) &&
-           arrondir(valeur, v, dec);
+    const bool glisse = ImGui::DragFloat(nom, &v, 1.0f, mini, maxi, texte.c_str(), ImGuiSliderFlags_AlwaysClamp) &&
+                        arrondir(valeur, v, dec);
+    return saisirAuDoigt(nom, valeur, mini, maxi, dec) || glisse;
 }
 
 } // namespace

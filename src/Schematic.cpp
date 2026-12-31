@@ -419,7 +419,7 @@ Etiquette etiquette(const App& app, const Elem& e)
         for (const Elem& x : app.circuit.elems) {
             if (&x == &e) continue;
             const ImVec2 a = versEcran(app, x.a), b = versEcran(app, x.b);
-            const float r = (x.kind == Kind::Fil) ? 1.0f : 10.0f * app.zoom;     // épaisseur du symbole
+            const float r = (x.kind == Kind::Fil) ? 1.0f : 15.0f * app.zoom;     // rayon des symboles ronds
             if (cadre.Overlaps(ImRect(ImMin(a, b) - ImVec2(r, r), ImMax(a, b) + ImVec2(r, r))))
                 cout += (x.kind == Kind::Fil) ? 1 : 10;
         }
@@ -501,7 +501,8 @@ void ajusterLaVue(App& app, ImVec2 origine, ImVec2 taille)
         ymin = std::min({ymin, e.a.y, e.b.y});
         ymax = std::max({ymax, e.a.y, e.b.y});
     }
-    const float marge = 90.0f, margeY = 110.0f;      // place pour les étiquettes
+    // Place pour les étiquettes, un peu moins sur un écran peu haut.
+    const float marge = 90.0f, margeY = std::clamp(taille.y * 0.18f, 65.0f, 110.0f);
     const float largeur = std::max(1.0f, (float)(xmax - xmin)) * kGrille;
     const float hauteur = std::max(1.0f, (float)(ymax - ymin)) * kGrille;
     const float zx = (taille.x - 2 * marge) / largeur;
@@ -589,13 +590,16 @@ Elem fabrique(Kind k, Pt a, Pt b)
 Elem composantEnMain(const App& app, ImVec2 souris)
 {
     const Pt g = versGrille(app, souris);
+    // D'abord le fil visé, sinon son voisin à une case : un doigt ne vise pas mieux.
+    for (int tolerance = 0; tolerance <= 1; ++tolerance)
     for (const Elem& f : app.circuit.elems) {
         if (f.kind != Kind::Fil || (f.a.x != f.b.x && f.a.y != f.b.y)) continue;
         const bool v = (f.a.x == f.b.x);
         const int mini = v ? std::min(f.a.y, f.b.y) : std::min(f.a.x, f.b.x);
         const int maxi = v ? std::max(f.a.y, f.b.y) : std::max(f.a.x, f.b.x);
-        const int le = v ? g.y : g.x, travers = v ? g.x : g.y;
-        if (travers != (v ? f.a.x : f.a.y) || le <= mini || le >= maxi) continue;
+        const int le = v ? g.y : g.x, travers = v ? f.a.x : f.a.y;
+        if (std::abs((v ? g.x : g.y) - travers) != tolerance || le <= mini || le >= maxi) continue;
+        if (tolerance && maxi - mini < 4) continue;      // trop court pour l'aimanter de loin
         const int l = std::min(4, maxi - mini);
         const int d = std::clamp(le - l / 2, mini, maxi - l);
         Pt a = v ? Pt{travers, d} : Pt{d, travers}, b = v ? Pt{travers, d + l} : Pt{d + l, travers};
@@ -689,6 +693,7 @@ void panneauSchema(App& app)
     static Pt   accroche;
     static ImVec2 pointDePression;
     static bool deplacementCommence = false;   // vrai une fois le seuil franchi
+    static bool aAnnoncer = false;             // le déplacement a changé le montage
     static Circuit avantDeplacement;           // les fils sont retendus depuis l'état de départ
     static int  dipoleAvant = -1;
     static bool ouvrirMenu = false;
@@ -808,7 +813,10 @@ void panneauSchema(App& app)
             app.circuit = avantDeplacement;
             dipoleDeplace = deplacer(app.circuit, dipoleAvant, maintenant.x - accroche.x, maintenant.y - accroche.y);
             app.selection = dipoleDeplace;
-            app.recalculer();
+            // Les positions traversées ne comptent pas : on n'annonce rien (lampe
+            // grillée, court-circuit…) avant que l'élève ait lâché.
+            app.diag = resoudre(app.circuit);
+            aAnnoncer = true;
         }
         dernier = maintenant;
         // Appui long sans bouger : le menu du clic droit, pour les tablettes.
@@ -818,6 +826,8 @@ void panneauSchema(App& app)
         }
     }
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        if (aAnnoncer) for (const std::string& m : app.diag.messages) app.note(m);
+        aAnnoncer = false;
         dipoleDeplace = -1;
         deplacementCommence = false;
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle)) deplaceVue = false;
@@ -845,7 +855,7 @@ void panneauSchema(App& app)
     // ── Fenêtre de réglage d'une valeur ──────────────────────────────────
     if (app.demanderValeur) { ouvrirValeur = true; app.demanderValeur = false; }
     static ImVec2 placeValeur(0, 0);
-    static float  pivotValeur = 0.0f;
+    static ImVec2 pivotValeur(0, 0);
     if (ouvrirValeur) {
         ImGui::OpenPopup("valeur");
         ouvrirValeur = false;
@@ -864,10 +874,17 @@ void panneauSchema(App& app)
             if (x > taille.x - largeur - marge) ++cachesDroite;
         }
         if (cachesGauche != cachesDroite) aDroite = cachesDroite < cachesGauche;
-        pivotValeur = aDroite ? 1.0f : 0.0f;
+        pivotValeur = ImVec2(aDroite ? 1.0f : 0.0f, 0.0f);
         placeValeur = ImVec2(aDroite ? origine.x + taille.x - 8 : origine.x + 8, origine.y + 8);
+        // Tablette tenue debout : en bas, par-dessus les panneaux. Tout le
+        // montage reste visible.
+        const ImGuiViewport* vue = ImGui::GetMainViewport();
+        if (vue->Size.x < vue->Size.y) {
+            pivotValeur = ImVec2(0.5f, 1.0f);
+            placeValeur = ImVec2(vue->Pos.x + vue->Size.x * 0.5f, vue->Pos.y + vue->Size.y - 8);
+        }
     }
-    ImGui::SetNextWindowPos(placeValeur, ImGuiCond_Appearing, ImVec2(pivotValeur, 0));
+    ImGui::SetNextWindowPos(placeValeur, ImGuiCond_Appearing, pivotValeur);
     {
         const float l = std::min(ImGui::GetFontSize() * 25.0f, ImGui::GetMainViewport()->WorkSize.x - 20.0f);
         ImGui::SetNextWindowSizeConstraints(ImVec2(l, 0), ImVec2(l, 10000.0f));

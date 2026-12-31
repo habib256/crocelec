@@ -14,10 +14,16 @@
   #canvas { display: block; min-width: 100%; max-width: 100%; min-height: 100%; max-height: 100%;
             outline: none; touch-action: none; }
   #message { position: absolute; top: 40%; left: 10%; right: 10%; text-align: center; font-size: 20px; color: #333; }
+  #saisie { display: none; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.35); }
+  #saisie form { width: 300px; margin: 12vh auto 0; padding: 16px; background: #ece9d8; border: 1px solid #888; font-size: 18px; }
+  #saisie input { box-sizing: border-box; width: 100%; margin: 10px 0 14px; padding: 8px; font-size: 22px; }
+  #saisie button { font-size: 18px; padding: 8px 18px; margin-right: 8px; }
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="-1"></canvas>
+<div id="saisie"><form autocomplete="off"><label for="reponse"></label><input id="reponse" type="text">
+<button type="submit">OK</button><button type="button">Annuler</button></form></div>
 <div id="message">Chargement de CrocElec…</div>
 <script>
 // Écrit en JavaScript ancien exprès : cette partie doit s'exécuter même là où
@@ -25,6 +31,40 @@
 var message = document.getElementById('message');
 var canevas = document.getElementById('canvas');
 var demarre = false;
+// Doigt ou souris ? Supposé d'après l'appareil, puis corrigé au premier geste.
+window.crocTactile = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+// Saisie d'un nombre ou d'un nom : un vrai champ de page, seul moyen d'ouvrir
+// le clavier d'une tablette. La réponse attend dans crocReponse que le C++ la lise.
+var saisie = document.getElementById('saisie'), champ = document.getElementById('reponse');
+window.crocReponse = null;
+window.crocDemander = function (cle, question, valeur, nombre) {
+  saisie.cle = cle;
+  saisie.getElementsByTagName('label')[0].textContent = question;
+  champ.value = valeur;
+  champ.setAttribute('inputmode', nombre ? 'decimal' : 'text');
+  saisie.style.display = 'block';
+  champ.focus();
+  champ.select();
+  // Sinon Android attend que l'élève touche le champ (Chrome 94 et suivants).
+  if (window.crocTactile && navigator.virtualKeyboard) navigator.virtualKeyboard.show();
+};
+function finSaisie(valider) {
+  if (valider) window.crocReponse = { cle: saisie.cle, valeur: champ.value };
+  champ.blur();                          // referme le clavier
+  saisie.style.display = 'none';
+  window.scrollTo(0, 0);
+  canevas.focus();
+}
+saisie.getElementsByTagName('form')[0].onsubmit = function () { finSaisie(true); return false; };
+saisie.getElementsByTagName('button')[1].onclick = function () { finSaisie(false); };
+// GLFW écoute tout le clavier et confisque Retour arrière : pas pendant une saisie.
+['keydown', 'keypress', 'keyup'].forEach(function (nom) {
+  window.addEventListener(nom, function (e) {
+    if (saisie.style.display !== 'block') return;
+    e.stopImmediatePropagation();
+    if (nom === 'keydown' && e.keyCode === 27) finSaisie(false);
+  }, true);
+});
 function echec(raison) {
   canevas.style.display = 'none';
   message.style.display = 'block';
@@ -34,6 +74,22 @@ function echec(raison) {
   lien.href = 'https://github.com/habib256/crocelec';
   lien.appendChild(document.createTextNode('Voir la version de bureau.'));
   message.appendChild(lien);
+}
+// Garde CrocElec dans la tablette : après une première visite, il s'ouvre sans
+// Internet. Pas en essai local, où l'on veut toujours la dernière version.
+function horsLigne() {
+  if (!navigator.serviceWorker) return;
+  if (location.protocol !== 'https:' && !/[?&]horsligne/.test(location.search)) return;
+  navigator.serviceWorker.register('sw.js').then(function (r) {
+    // Tout est chargé : une version plus récente peut prendre place, elle
+    // servira à la prochaine ouverture.
+    function activer(sw) { if (sw && navigator.serviceWorker.controller) sw.postMessage('activer'); }
+    activer(r.waiting);
+    r.addEventListener('updatefound', function () {
+      var sw = r.installing;
+      sw.addEventListener('statechange', function () { if (sw.state === 'installed') activer(sw); });
+    });
+  }, function () {});
 }
 function webglPresent() {
   try {
@@ -47,10 +103,20 @@ window.onerror = function () {
 // Au doigt : la couche GLFW d'Emscripten annonce l'appui sans dire où, et le
 // clic tomberait à l'endroit touché la fois d'avant. On lui donne d'abord la
 // position ; en phase de capture sur la fenêtre, donc avant qu'elle ne réagisse.
-window.addEventListener('touchstart', function (e) {
-  if (e.target !== canevas || e.touches.length !== 1) return;
-  var t = e.touches[0];
+// De même au lever : sans cela un composant lâché vite tombe avant sa cible.
+function placer(t) {
   canevas.dispatchEvent(new MouseEvent('mousemove', { clientX: t.clientX, clientY: t.clientY, bubbles: true }));
+}
+window.addEventListener('touchstart', function (e) {
+  window.crocTactile = true;
+  if (e.target === canevas && e.touches.length === 1) placer(e.touches[0]);
+}, true);
+window.addEventListener('touchend', function (e) {
+  if (e.target === canevas && e.touches.length === 0 && !doigts) placer(e.changedTouches[0]);
+}, true);
+// Une vraie souris reprend la main (l'évènement fabriqué ci-dessus n'est pas « de confiance »).
+window.addEventListener('mousedown', function (e) {
+  if (e.isTrusted && !(e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents)) window.crocTactile = false;
 }, true);
 // Deux doigts : zoom et déplacement de la vue.
 var doigts = null;
@@ -82,14 +148,16 @@ window.addEventListener('keydown', function (e) {
 }, true);
 var Module = {
   canvas: canevas,
-  onRuntimeInitialized: function () { demarre = true; message.style.display = 'none'; },
+  // Même version pour les deux fichiers, jamais un mélange après une mise à jour.
+  locateFile: function (f) { return f + '?v=@VERSION@'; },
+  onRuntimeInitialized: function () { demarre = true; message.style.display = 'none'; horsLigne(); },
   onAbort: function () { echec('CrocElec s’est arrêté. Recharge la page.'); }
 };
 if (typeof WebAssembly !== 'object') echec('Ce navigateur ne connaît pas WebAssembly.');
 else if (!webglPresent()) echec('Ce navigateur ne permet pas l’affichage WebGL.');
 else {
   var script = document.createElement('script');
-  script.src = 'crocelec.js';
+  script.src = 'crocelec.js?v=@VERSION@';
   script.onerror = function () { echec('Le téléchargement de CrocElec a échoué. Vérifie la connexion.'); };
   document.body.appendChild(script);
 }

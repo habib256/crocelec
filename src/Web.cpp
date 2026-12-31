@@ -34,8 +34,34 @@ extern "C" EMSCRIPTEN_KEEPALIVE void croc_pincement(float facteur, float x, floa
     geste.dy += dy;
 }
 
-EM_JS(char*, js_demander_nom, (const char* propose), {
-    return stringToNewUTF8(window.prompt("Nom du fichier :", UTF8ToString(propose)) || "");
+EM_JS(void, js_demander, (const char* cle, const char* question, const char* valeur, int nombre), {
+    window["crocDemander"](UTF8ToString(cle), UTF8ToString(question), UTF8ToString(valeur), !!nombre);
+});
+
+EM_JS(int, js_reponse_prete, (), { return window["crocReponse"] ? 1 : 0; });
+
+// Rend "=réponse" si elle est destinée à cette clé, "" sinon.
+EM_JS(char*, js_reponse, (const char* cle), {
+    var r = window["crocReponse"];
+    if (!r || r["cle"] !== UTF8ToString(cle)) return stringToNewUTF8("");
+    window["crocReponse"] = null;
+    return stringToNewUTF8("=" + r["valeur"]);
+});
+
+EM_JS(int, js_tactile, (), { return window["crocTactile"] ? 1 : 0; });
+
+// Le moteur d'ImGui relit l'état de WebGL avant chaque image pour le remettre
+// après. Chaque lecture attend la puce graphique : 64 % du temps de calcul sur
+// une Galaxy Tab A. Nous sommes seuls à dessiner et cet état est toujours le
+// même au début d'une image : une seule lecture suffit.
+EM_JS(void, js_memoriser_etat, (), {
+    var gl = GLctx;
+    var lire = gl["getParameter"].bind(gl);
+    var memoire = {};
+    gl["getParameter"] = function(nom) {
+        if (!(nom in memoire)) memoire[nom] = lire(nom);
+        return memoire[nom];
+    };
 });
 
 // Le stockage peut être interdit (navigation privée) : on s'en passe alors.
@@ -113,7 +139,24 @@ static std::string prendre(char* c)
     return s;
 }
 
-std::string demanderNom(const std::string& propose) { return prendre(js_demander_nom(propose.c_str())); }
+void demander(const std::string& cle, const std::string& question, const std::string& valeur, bool nombre)
+{
+    js_demander(cle.c_str(), question.c_str(), valeur.c_str(), nombre);
+}
+
+bool reponse(const std::string& cle, std::string& valeur)
+{
+    if (!js_reponse_prete()) return false;
+    const std::string r = prendre(js_reponse(cle.c_str()));
+    if (r.empty()) return false;
+    valeur = r.substr(1);
+    return true;
+}
+
+bool tactile() { return js_tactile() != 0; }
+void preparerAffichage() { js_memoriser_etat(); }
+bool gesteEnAttente() { return pince || !nomRecu.empty() || js_reponse_prete(); }
+
 void        ecrireSecours(const std::string& texte) { js_ecrire_secours(texte.c_str()); }
 std::string lireSecours() { return prendre(js_lire_secours()); }
 

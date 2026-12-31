@@ -8,6 +8,8 @@
 #include "App.h"
 #include "Format.h"
 
+#include "imgui_internal.h"
+
 #ifdef __EMSCRIPTEN__
 #include "Web.h"
 #endif
@@ -23,6 +25,17 @@ namespace {
 
 const ImVec4 kVert  = ImVec4(0.09f, 0.45f, 0.32f, 1.0f);
 const ImVec4 kRouge = ImVec4(0.72f, 0.19f, 0.12f, 1.0f);
+
+#ifdef __EMSCRIPTEN__
+// Le champ qu'on vient de dessiner est touché du doigt : lui n'ouvrirait pas le
+// clavier de la tablette, on le quitte pour la saisie du navigateur.
+bool saisieAuDoigt()
+{
+    if (!ImGui::IsItemActivated() || !web::tactile()) return false;
+    ImGui::ClearActiveID();
+    return true;
+}
+#endif
 
 struct Calibre {
     double pleineEchelle;   // en unités SI
@@ -248,6 +261,10 @@ void panneauReleves(App& app)
     char chemin[256];
     std::snprintf(chemin, sizeof chemin, "%s", app.cheminCsv.c_str());
     if (ImGui::InputText("##csv", chemin, sizeof chemin)) app.cheminCsv = chemin;
+#ifdef __EMSCRIPTEN__
+    if (saisieAuDoigt()) web::demander("csv", "Nom du fichier :", app.cheminCsv, false);
+    web::reponse("csv", app.cheminCsv);
+#endif
     ImGui::SameLine();
     if (ImGui::Button("Exporter CSV")) {
         // Point-virgule et virgule décimale : le tableur français ouvre le
@@ -418,6 +435,11 @@ void saisie(const char* nom, double& valeur, double pas, double mini, double max
     std::snprintf(texte, sizeof texte, "%s", fmtCourt(valeur, dec).c_str());
     ImGui::SetNextItemWidth(90);
     if (ImGui::InputText("##valeur", texte, sizeof texte, ImGuiInputTextFlags_AutoSelectAll)) lireNombre(texte, valeur);
+#ifdef __EMSCRIPTEN__
+    if (saisieAuDoigt()) web::demander(nom, std::string(nom) + " :", texte, true);
+    std::string reponse;
+    if (web::reponse(nom, reponse)) lireNombre(reponse, valeur);
+#endif
     ImGui::SameLine(0.0f, 4.0f);
     if (ImGui::Button("−")) valeur -= pas;
     ImGui::SameLine(0.0f, 4.0f);
