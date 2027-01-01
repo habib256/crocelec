@@ -1,5 +1,5 @@
 #!/bin/bash
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Ouvre l'archive web dans Chrome sans écran et vérifie que CrocElec y démarre,
 # puis qu'il se rouvre une fois le serveur éteint (copie locale de sw.js).
 #   packaging/web/essayer.sh [archive.zip]     à défaut, celle de dist/

@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Ckt.h — ouverture des fichiers .CKT de Crocodile Clips 3.
 //
 // Le format n'est pas documenté : il a été reconstitué en comparant des fichiers

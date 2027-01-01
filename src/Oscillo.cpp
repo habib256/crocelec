@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Oscillo.cpp — moteur de l'oscilloscope de paillasse.
 //
 // Deux régimes. Balayage lent (50 ms/div et plus) : le spot avance en direct, au rythme

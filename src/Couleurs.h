@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Couleurs.h — code couleurs des résistances (4e ch.9).
 //
 // Une couleur est un chiffre : noir 0, marron 1… blanc 9. Comme multiplicateur,

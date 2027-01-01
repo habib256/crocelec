@@ -1,5 +1,5 @@
 #!/bin/bash
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Essaie les paquets de dist/ sur un système neuf : chacun doit ouvrir sa fenêtre.
 #   packaging/linux/verifier.sh [linux | raspberry]
 # Installe des paquets (en root) : à lancer dans un conteneur, voir conteneur.sh.

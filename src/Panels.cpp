@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Panels.cpp — Propriétés, Mesures, Lois, Journal, Bibliothèque.
 //
 // Le panneau Lois est le cœur pédagogique : il ne se contente pas d'afficher

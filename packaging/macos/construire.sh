@@ -1,5 +1,5 @@
 #!/bin/bash
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # CrocElec pour Mac : binaire universel (arm64 et x86_64), CrocElec.app et image disque.
 #   packaging/macos/construire.sh    produit dist/crocelec-<version>-macos-universal.dmg
 # GLFW est compilé depuis les sources : celui de Homebrew n'a qu'une architecture

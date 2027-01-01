@@ -1,4 +1,4 @@
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Construit et contrôle toutes les versions de CrocElec. Appelé par ci.yml et
 # release.yml : une plateforme s'ajoute ou se corrige ici, une seule fois.
 # Les jobs ne font qu'appeler les scripts de packaging/, utilisables aussi à la main.

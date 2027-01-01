@@ -1,5 +1,5 @@
 #!/bin/bash
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # CrocElec — version web (WebAssembly), à servir depuis n'importe quel hébergement statique.
 #   ./build_wasm.sh           construit build-web/site/
 #   ./build_wasm.sh --servir  construit puis ouvre un serveur local

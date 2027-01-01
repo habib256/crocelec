@@ -1,5 +1,5 @@
 #!/bin/bash
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Régénère src/PoliceWeb.h depuis un DejaVuSans.ttf complet.
 #   ./web/police/generer.sh /chemin/DejaVuSans.ttf
 # Demande python3 avec fontTools (pip install fonttools) et ./setup_imgui.sh.

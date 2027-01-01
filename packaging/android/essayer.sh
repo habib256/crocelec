@@ -1,5 +1,5 @@
 #!/bin/bash
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Installe l'APK sur l'appareil ou l'émulateur branché et vérifie qu'il démarre.
 #   packaging/android/essayer.sh [fichier.apk]
 # L'option « --essai » du programme dessine 20 images, écrit la version

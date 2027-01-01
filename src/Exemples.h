@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Exemples.h — bibliothèque de montages du cours.
 //
 // Volontairement séparée d'App.h : ces montages sont aussi le banc d'essai du

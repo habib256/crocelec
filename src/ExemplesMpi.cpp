@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // ExemplesMpi.cpp — montages des TP de Mesures Physiques et Informatique.
 //
 // D'après le plan de cours de l'ancienne option MPI de seconde

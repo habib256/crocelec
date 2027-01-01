@@ -1,5 +1,5 @@
 #!/bin/bash
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # CrocElec — récupération de Dear ImGui (branche docking, commit épinglé).
 # Le pin vit dans imgui_pin.env : setup et CI lisent la même source.
 #   ./setup_imgui.sh                     ImGui, et les paquets système nécessaires

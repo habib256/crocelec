@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Web.h — ce que le navigateur, ou Android, fait à la place du disque.
 //
 // Une page n'a pas accès aux fichiers : enregistrer devient un téléchargement,

@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Boitier.cpp — les composants à bornes quelconques qu'on trouve dans les fichiers de
 // Crocodile Clips : relais, 555, compteurs, afficheur… Le solveur n'en voit que des
 // conductances (branches) et des changements d'état (evoluer).
