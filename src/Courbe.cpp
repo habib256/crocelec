@@ -102,10 +102,12 @@ void App::montageOuvert()
     effacerCourbe();
     dipoleCourbe.clear();
     vitesseTemps = 1.0;
-    // Un montage de lycée ouvre le mode qui permet de s'en servir.
+    // Un montage de lycée fait quitter le mode Collège, qui ne saurait pas le montrer.
+    const bool college = !reglages.lycee;
     for (const Elem& e : circuit.elems)
         if (estDynamique(e) || (estElectronique(e.kind) && !estDecor(e)) || e.kind == Kind::Diode || e.kind == Kind::Thermistance ||
             e.kind == Kind::Photoresistance || e.kind == Kind::Buzzer) reglages.lycee = true;
+    if (college && reglages.lycee) note("Ce montage sort du programme du collège : le mode Collège vient de s'éteindre (menu Options).");
     courbeGenerateur = premierGbf(circuit) != nullptr;
     grandeur = courbeGenerateur ? Grandeur::Tension : Grandeur::Charge;
 }

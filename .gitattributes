@@ -1,0 +1,4 @@
+# Git pour Windows convertit les fins de ligne : bash ne veut pas de CRLF.
+*.sh  text eol=lf
+*.env text eol=lf
+android/gradlew text eol=lf

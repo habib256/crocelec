@@ -1,0 +1,107 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Tout se construit dans build-android/, comme pour les autres plateformes.
+def depot = rootDir.parentFile
+def travail = new File(depot, 'build-android')
+layout.buildDirectory = new File(travail, 'app')
+def licences = new File(travail, 'licences')
+
+// Version : CMakeLists.txt est la seule source (comme packaging/version.sh).
+def trouvee = new File(depot, 'CMakeLists.txt').getText('UTF-8') =~ /(?m)^project\(crocelec VERSION (\d+)\.(\d+)\.(\d+)/
+if (!trouvee.find()) throw new GradleException('Version introuvable dans CMakeLists.txt')
+def (majeur, mineur, correctif) = [trouvee.group(1), trouvee.group(2), trouvee.group(3)]*.toInteger()
+
+// Clé de publication, facultative. Sans elle, l'APK est signé par la clé de
+// débogage de la machine : il s'installe, mais ne met pas à jour un APK signé
+// ailleurs.
+def coffre = System.getenv('CROCELEC_ANDROID_COFFRE')
+
+android {
+    namespace = 'io.github.habib256.crocelec'
+    compileSdk = 35
+    buildToolsVersion = '35.0.0'
+    ndkVersion = '27.2.12479018'
+
+    defaultConfig {
+        applicationId = 'io.github.habib256.crocelec'
+        minSdk = 21                 // Android 5.0, plancher du NDK ; en dessous, la version web
+        targetSdk = 35
+        versionCode = majeur * 10000 + mineur * 100 + correctif
+        versionName = "${majeur}.${mineur}.${correctif}"
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+        }
+        externalNativeBuild {
+            cmake {
+                targets 'crocelec'
+                arguments '-DANDROID_STL=c++_static',
+                          '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON',       // pages de 16 Ko
+                          "-DCROCELEC_LICENCES_ANDROID=${new File(licences, 'licences.txt')}"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = new File(depot, 'CMakeLists.txt')
+            version = '3.22.1'
+            buildStagingDirectory = new File(travail, 'cxx')
+        }
+    }
+
+    signingConfigs {
+        if (coffre) {
+            publication {
+                storeFile = file(coffre)
+                storePassword = System.getenv('CROCELEC_ANDROID_COFFRE_MDP')
+                keyAlias = System.getenv('CROCELEC_ANDROID_CLE')
+                keyPassword = System.getenv('CROCELEC_ANDROID_CLE_MDP') ?: System.getenv('CROCELEC_ANDROID_COFFRE_MDP')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            signingConfig = coffre ? signingConfigs.publication : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    lint {
+        checkReleaseBuilds = false
+    }
+
+    sourceSets.main.assets.srcDir(licences)
+}
+
+// licences.txt est composé par CMake pendant la construction native.
+androidComponents.onVariants(androidComponents.selector().all()) { variante ->
+    def nom = variante.name.capitalize()
+    tasks.matching { it.name == "merge${nom}Assets" }.configureEach { dependsOn "externalNativeBuild${nom}" }
+
+    // L'icône vient de packaging/icones, aux tailles d'Android.
+    def icones = tasks.register("icones${nom}", Icones) {
+        source = new File(depot, 'packaging/icones')
+    }
+    variante.sources.res.addGeneratedSourceDirectory(icones) { it.sortie }
+}
+
+abstract class Icones extends DefaultTask {
+    @InputDirectory abstract DirectoryProperty getSource()
+    @OutputDirectory abstract DirectoryProperty getSortie()
+
+    @TaskAction void copier() {
+        [mdpi: 48, hdpi: 72, xhdpi: 96, xxhdpi: 144, xxxhdpi: 192].each { densite, cote ->
+            def dossier = new File(sortie.get().asFile, "mipmap-${densite}")
+            dossier.mkdirs()
+            new File(dossier, 'icone.png').bytes = new File(source.get().asFile, "crocelec-${cote}.png").bytes
+        }
+    }
+}

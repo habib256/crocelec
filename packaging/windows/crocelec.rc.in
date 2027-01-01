@@ -1,0 +1,35 @@
+// Ressources de crocelec.exe. CMake remplit la version ; l'icône s'appelle
+// GLFW_ICON parce que GLFW la cherche sous ce nom pour la fenêtre.
+#pragma code_page(65001)
+
+GLFW_ICON ICON "@CMAKE_CURRENT_SOURCE_DIR@/packaging/icones/crocelec.ico"
+
+// 1 RT_MANIFEST
+1 24 "@CMAKE_CURRENT_SOURCE_DIR@/packaging/windows/crocelec.manifest"
+
+// 1 VERSIONINFO, VOS_NT_WINDOWS32, VFT_APP
+1 VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040C04B0"
+        BEGIN
+            VALUE "CompanyName", "Arnaud Verhille"
+            VALUE "FileDescription", "CrocElec, simulateur de circuits électriques"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "InternalName", "crocelec"
+            VALUE "LegalCopyright", "© 2026 Arnaud Verhille, GNU GPL version 3"
+            VALUE "OriginalFilename", "crocelec.exe"
+            VALUE "ProductName", "CrocElec"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x40C, 1200
+    END
+END

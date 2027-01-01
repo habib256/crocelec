@@ -1,0 +1,212 @@
+# Construit et contrôle toutes les versions de CrocElec. Appelé par ci.yml et
+# release.yml : une plateforme s'ajoute ou se corrige ici, une seule fois.
+# Les jobs ne font qu'appeler les scripts de packaging/, utilisables aussi à la main.
+name: Construire toutes les versions
+
+on:
+  workflow_call:
+    secrets:
+      # Clé de publication Android, facultative : sans elle, l'APK porte une clé
+      # de débogage, différente à chaque construction.
+      CROCELEC_ANDROID_COFFRE_BASE64:
+        required: false
+      CROCELEC_ANDROID_COFFRE_MDP:
+        required: false
+      CROCELEC_ANDROID_CLE:
+        required: false
+      CROCELEC_ANDROID_CLE_MDP:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  recette:
+    name: Recette du solveur
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dear ImGui et dépendances
+        run: |
+          sudo apt-get update
+          ./setup_imgui.sh
+      - name: Recette du solveur
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCROCELEC_MINIAUDIO=OFF
+          cmake --build build -j 4 --target crocelec_tests
+          ./build/crocelec_tests
+
+  macos:
+    name: macOS universel
+    needs: recette
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dear ImGui
+        run: ./setup_imgui.sh --sources-seules
+      - name: Application et image disque
+        run: packaging/macos/construire.sh
+      - name: Recette du solveur
+        run: ./build-macos/crocelec_tests
+      - name: Contrôle du paquet
+        run: packaging/macos/verifier.sh --paquet
+      # Une machine virtuelle peut ne pas offrir d'OpenGL : signalé, sans bloquer le paquet.
+      - name: Ouverture de la fenêtre
+        timeout-minutes: 5
+        continue-on-error: true      # délai dépassé compris
+        run: packaging/macos/verifier.sh --fenetre || echo "::warning::La fenêtre ne s'est pas ouverte sur la machine de CI"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crocelec-macos-universal
+          path: dist/crocelec-*-macos-universal.dmg
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    name: Windows ${{ matrix.arch }}
+    needs: recette
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            machine: windows-latest
+            essai: --fenetre
+          - arch: aarch64
+            machine: windows-11-arm
+            essai: ""             # pas de Mesa en ARM64 : la fenêtre n'y est pas ouverte
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dear ImGui
+        run: ./setup_imgui.sh --sources-seules
+      - name: Construction, recette du solveur et archive
+        run: packaging/windows/construire.sh ${{ matrix.arch }}
+      - name: Contrôle de l'archive
+        timeout-minutes: 10
+        run: packaging/windows/verifier.sh dist/crocelec-*-windows-${{ matrix.arch }}.zip ${{ matrix.essai }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crocelec-windows-${{ matrix.arch }}
+          path: dist/crocelec-*-windows-${{ matrix.arch }}.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  linux:
+    name: ${{ matrix.nom }}
+    needs: recette
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nom: Linux x86_64
+            plateforme: linux
+            arch: x86_64
+            machine: ubuntu-latest
+          - nom: Raspberry Pi (arm64)
+            plateforme: raspberry
+            arch: aarch64
+            machine: ubuntu-24.04-arm
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dear ImGui
+        run: ./setup_imgui.sh --sources-seules
+      - name: Construction et recette du solveur dans un système ancien
+        run: packaging/linux/conteneur.sh construire ${{ matrix.plateforme }}
+      - name: Essai des paquets sur un système neuf
+        run: packaging/linux/conteneur.sh verifier ${{ matrix.plateforme }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crocelec-${{ matrix.plateforme }}-${{ matrix.arch }}
+          path: dist/crocelec-*-${{ matrix.plateforme }}-${{ matrix.arch }}.*
+          if-no-files-found: error
+          retention-days: 30
+
+  android:
+    name: Android (APK universel)
+    needs: recette
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dear ImGui
+        run: ./setup_imgui.sh --sources-seules
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android/**/*.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - name: SDK et NDK Android, versions du projet
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          packaging/android/preparer_sdk.sh
+      - name: Application Android
+        env:
+          CROCELEC_ANDROID_COFFRE_BASE64: ${{ secrets.CROCELEC_ANDROID_COFFRE_BASE64 }}
+          CROCELEC_ANDROID_COFFRE_MDP: ${{ secrets.CROCELEC_ANDROID_COFFRE_MDP }}
+          CROCELEC_ANDROID_CLE: ${{ secrets.CROCELEC_ANDROID_CLE }}
+          CROCELEC_ANDROID_CLE_MDP: ${{ secrets.CROCELEC_ANDROID_CLE_MDP }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          packaging/android/construire.sh
+          if [[ "$GITHUB_REF_TYPE" == tag && -z "$CROCELEC_ANDROID_COFFRE_BASE64" ]]; then
+              echo "::warning::APK signé par une clé de débogage : il ne mettra pas à jour une version déjà installée"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crocelec-android-universal
+          path: dist/crocelec-*-android-universal.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  # L'émulateur est l'essai le plus fragile : son échec se voit, sans rien bloquer.
+  android-essai:
+    name: Android (essai dans un émulateur)
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: crocelec-android-universal
+          path: dist
+      - name: Accès à la virtualisation
+        run: sudo chmod 666 /dev/kvm
+      - name: L'application démarre et dessine
+        timeout-minutes: 22          # avant le délai du job, qui l'annulerait au lieu de l'excuser
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          packaging/android/essayer_emulateur.sh
+
+  web:
+    name: Web
+    needs: recette
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dear ImGui
+        run: ./setup_imgui.sh --sources-seules
+      - name: Emscripten
+        run: packaging/web/installer_emscripten.sh "$RUNNER_TEMP/emsdk"
+      - name: Site et archive
+        run: packaging/web/construire.sh
+      - name: Essai dans Chrome, puis serveur éteint
+        run: packaging/web/essayer.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crocelec-web-wasm
+          path: dist/crocelec-*-web-wasm.zip
+          if-no-files-found: error
+          retention-days: 30

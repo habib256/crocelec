@@ -4,8 +4,9 @@
 #include "Format.h"
 #include "Oscillo.h"
 #include "Serialize.h"
-#ifdef __EMSCRIPTEN__
 #include "Web.h"
+#ifndef CROC_SANS_DISQUE
+#include "Dossiers.h"
 #endif
 
 #include <algorithm>
@@ -340,14 +341,14 @@ void panneauTrace(App& app)
         };
         std::string csv = x.nom + " (" + x.unite + ");" + y.nom + " (" + y.unite + ")\n";
         for (const auto& p : app.trace_xy) csv += fr(p.first) + ";" + fr(p.second) + "\n";
-#ifdef __EMSCRIPTEN__
+#ifdef CROC_SANS_DISQUE
         web::telecharger("trace.csv", csv, "text/csv");
-        app.note("Tableau téléchargé : trace.csv");
+        app.note("Tableau " + web::kExporte + "trace.csv");
 #else
         std::ofstream f("trace.csv");
         f << csv;
         f.flush();
-        app.note(f ? "Tableau écrit dans trace.csv" : "Impossible d'écrire trace.csv");
+        app.note((f ? "Tableau écrit dans " : "Impossible d'écrire ") + cheminAffiche("trace.csv"));
 #endif
     }
     ImGui::EndDisabled();

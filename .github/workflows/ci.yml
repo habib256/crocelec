@@ -1,0 +1,23 @@
+# À chaque push et à chaque pull request : la recette du solveur, puis toutes
+# les versions. Les paquets se téléchargent au bas de la page de l'exécution.
+name: CI
+
+on:
+  push:
+    branches: ['**']        # pas les étiquettes : release.yml s'en charge
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  versions:
+    name: Versions
+    # Une branche du dépôt est déjà vérifiée par son push : ne pas tout faire deux fois.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    uses: ./.github/workflows/construire.yml

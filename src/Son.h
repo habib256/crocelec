@@ -17,4 +17,7 @@ std::vector<float> boucleSonore(const Circuit& c, int taux, double budget);
 // Son.cpp : à appeler à chaque image.
 void sonoriser(App& app, double maintenant);
 
+// Coupe la sortie quand l'application quitte l'écran (Android), puis la reprend.
+void suspendreSon(bool oui);
+
 } // namespace croc

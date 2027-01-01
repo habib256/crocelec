@@ -7,6 +7,28 @@ cahier, unités françaises, lois du programme vérifiées à l'écran.
 
 > Cahier des charges complet : [`docs/CAHIER-DES-CHARGES.md`](docs/CAHIER-DES-CHARGES.md)
 
+## Versions à télécharger
+
+Chaque version publiée est sur la page
+[Releases](https://github.com/habib256/crocelec/releases), avec ses sommes SHA-256 :
+
+| Système | Fichier `crocelec-<version>-…` | Construit par |
+|---|---|---|
+| macOS 10.15 et plus, Intel et Apple | `macos-universal.dmg` | `packaging/macos/construire.sh` |
+| Windows 10 et 11 | `windows-x86_64.zip`, `windows-aarch64.zip` (ARM) | `packaging/windows/construire.sh` |
+| Linux : Ubuntu 22.04, Debian 12 et plus | `linux-x86_64.deb`, `.AppImage`, `.tar.gz` | `packaging/linux/conteneur.sh construire linux` |
+| Raspberry Pi OS 12 et plus, 64 bits | `raspberry-aarch64.deb`, `.AppImage`, `.tar.gz` | `packaging/linux/conteneur.sh construire raspberry` |
+| Android 5.0 et plus | `android-universal.apk` | `packaging/android/construire.sh` |
+| Web, à héberger soi-même | `web-wasm.zip` | `packaging/web/construire.sh` |
+
+Les programmes ne sont signés ni auprès d'Apple ni auprès de Microsoft : le système avertit
+au premier lancement. Le fichier LISEZ-MOI joint dit comment passer outre.
+
+Chaque script range son résultat dans `dist/` ; un `verifier.sh` ou un `essayer.sh` voisin le
+contrôle. GitHub Actions les lance à chaque push (`.github/workflows/ci.yml`) et garde les
+paquets 30 jours. Pour publier : mettre à jour la version dans `CMakeLists.txt`, puis
+pousser l'étiquette du même numéro, `v0.1.0` par exemple (`release.yml`).
+
 ## Construire et lancer
 
 ```bash
@@ -16,6 +38,20 @@ cmake --build build -j
 ./build/crocelec
 ```
 
+Options de CMake, pour un programme à distribuer :
+
+| Option | Effet |
+|---|---|
+| `-DCROCELEC_GLFW_EMBARQUE=ON` | télécharge GLFW (version épinglée) et le lie en statique ; d'office sous Windows |
+| `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` | binaire Mac universel, avec l'option précédente |
+| `-DCROCELEC_GLES=ON` | OpenGL ES 2 au lieu d'OpenGL (Raspberry Pi) |
+| `-DCROCELEC_MINIAUDIO=OFF` | ne télécharge pas miniaudio : sans son sous Windows et Linux |
+
+`./setup_imgui.sh --sources-seules` ne récupère qu'ImGui, sans rien installer.
+`crocelec --essai` ouvre la fenêtre, dessine quelques images et s'arrête.
+La disposition des panneaux est gardée dans le dossier de réglages de l'utilisateur,
+ou dans `crocelec-v8.ini` s'il existe dans le dossier courant.
+
 ### Version web
 
 ```bash
@@ -23,7 +59,12 @@ cmake --build build -j
 ./build_wasm.sh --servir    # idem, puis http://localhost:8000
 ```
 
-`build-web/site/` (quatre fichiers, environ 0,4 Mo compressés) se dépose tel quel
+`packaging/web/construire.sh` construit ce site, le contrôle et en fait l'archive `dist/crocelec-<version>-web-wasm.zip`,
+avec la version d'Emscripten fixée par `packaging/web/emscripten.env` ;
+`packaging/web/essayer.sh` ouvre cette archive dans Chrome sans écran, puis
+recommence serveur éteint.
+
+`build-web/site/` (cinq fichiers, environ 0,4 Mo compressés) se dépose tel quel
 sur un hébergement statique. Enregistrer et exporter deviennent des
 téléchargements, ouvrir passe par le sélecteur de fichiers du navigateur.
 Essayé dans Chrome 159 et dans Chromium 81, la version des tablettes sous
@@ -31,6 +72,22 @@ Android 4.4 ; **pas encore sur une vraie Galaxy Tab 4**.
 
 Chaque push sur `main` met le site à jour, si la recette passe
 (`.github/workflows/pages.yml`).
+
+### Application Android
+
+```bash
+./setup_imgui.sh --sources-seules
+packaging/android/construire.sh    # SDK Android et JDK 17 requis ; Gradle se télécharge seul
+packaging/android/essayer.sh       # l'installe sur l'appareil branché et vérifie qu'elle démarre
+```
+
+Un seul APK pour Android 5.0 et plus (`dist/crocelec-<version>-android-universal.apk`), sans
+aucune permission. Enregistrer range le montage dans l'application, Ouvrir les
+propose ou passe par le sélecteur d'Android ; un appui long sur un montage permet
+de le copier ailleurs ou de le supprimer. **Désinstaller l'application peut
+effacer ses montages.** Sans clé de publication (voir l'en-tête de
+`construire.sh`), l'APK porte la clé de débogage de la machine : pour installer
+celui d'une autre, il faut d'abord désinstaller.
 
 ## Recette
 
@@ -75,10 +132,9 @@ Restent à saisir, faute du schéma exact du cours : le circuit mixte du TP
   ou garder appuyé celui d'un **poussoir** (à fermeture ou à ouverture) ;
   effacer au **crocodile**, qui répare d'abord un composant grillé ; bulle
   verte U / I au survol. R tourne, Ctrl+Z annule, Ctrl+C / X / V copient.
-- **Deux modes** (menu Options) : **simple (élève)**, actif au démarrage — gros
-  boutons, texte agrandi, panneaux Bibliothèque, Lois et Mesures ; **complet
-  (professeur)** — s'y ajoutent Multimètre, Relevés, Graphique, Énergie, Journal
-  et la bascule Électrons.
+- **Interface complète au démarrage** : tous les panneaux (Multimètre, Relevés,
+  Graphique, Énergie, Journal…) et la bascule Électrons. Le **Mode Collège**
+  (menu Options, voir plus bas) l'allège pour les élèves.
 - **Filtre par niveau** (menu Options) : en 4e, on voit ce qui sert en 6e, 5e et
   4e, pas la prise 230 V de 3e.
 - **Solveur** : analyse nodale modifiée, régime continu, permanent (aucun bouton
@@ -107,7 +163,7 @@ Restent à saisir, faute du schéma exact du cours : le circuit mixte du TP
   (point-virgule, virgule décimale) ouvrable tel quel dans LibreOffice Calc,
   tracé U = f(I) avec droite de régression, coefficient directeur = R et verdict
   « conducteur ohmique » ou non.
-- **Puissance et énergie** (3e ch.7, panneau Énergie, mode complet) :
+- **Puissance et énergie** (3e ch.7, panneau Énergie) :
   wattmètre sur l'appareil choisi, E = P × t en joules et en kWh, coût au
   tarif saisi (0,20 €/kWh par défaut, à ajuster), compteur de l'installation
   en temps accéléré. Le panneau Lois ajoute P = U × I et vérifie que la
@@ -130,7 +186,11 @@ Restent à saisir, faute du schéma exact du cours : le circuit mixte du TP
 - **Code couleurs** des résistances, affiché et modifiable anneau par anneau.
 - **Export du schéma** en PNG ou SVG (Fichier > Exporter une image), sans les
   mesures pour une évaluation, sur fond blanc pour l'imprimante.
-- **Mode Lycée** (menu Options, éteint au démarrage) : condensateur, bobine, GBF,
+- **Mode Collège** (menu Options, éteint au démarrage) : coché, il ne garde que le
+  programme du collège dans une interface allégée : texte et boutons agrandis,
+  panneaux Bibliothèque, Lois, Mesures et Multimètre (calibres et branchements
+  restent au programme). Un montage de la Bibliothèque qui a besoin d'un autre
+  panneau (Énergie, Graphique) l'ouvre de lui-même. Sans ce mode, tout est proposé : condensateur, bobine, GBF,
   potentiomètre, inverseur, diode, thermistance, photorésistance, buzzer,
   transistor NPN, amplificateur opérationnel, portes logiques, masse et points
   nommés. Trois panneaux s'y ajoutent : **Courbe** (q, u, i en fonction du temps),
@@ -148,7 +208,7 @@ Restent à saisir, faute du schéma exact du cours : le circuit mixte du TP
 - **Mécanique** : forces, masses, ressorts, chariots, poulie, volant, engrenages, chaîne,
   crémaillère, moteurs et microrupteur, calculés avec le circuit. Panneau **Courbe** :
   position et vitesse.
-- **Son** des haut-parleurs et des buzzers (navigateur et Mac), à couper dans Affichage.
+- **Son** des haut-parleurs et des buzzers, à couper dans Affichage.
 - **Fichiers `.CKT` de Crocodile Clips 3** (versions 3 et 4 du format) : Fichier >
   Ouvrir, glisser-déposer sur la fenêtre, ou `./build/crocelec PONT.CKT`. Textes,
   composants, mécanique et réglages sont repris. Relais, 555, compteurs, bascules,
@@ -179,9 +239,12 @@ src/Boitier.cpp   relais, 555, compteurs, bascules…
 src/Mecanique.cpp masses, ressorts, engrenages, moteurs
 src/Oscillo.*     moteur de l'oscilloscope de paillasse ; FaceOscillo.cpp : sa face avant
 src/Signal.cpp    signal des haut-parleurs ; Son.* : sa sortie audio
+src/Dossiers.*    dossiers de réglages et de travail sur un ordinateur
 src/Web.*         téléchargement et ouverture de fichiers dans le navigateur
 web/              page d'accueil de la version web, police embarquée
 tests/            recette chiffrée, sans interface
+cmake/            GLFW et miniaudio, versions épinglées
+packaging/        icônes, scripts et fichiers propres à chaque système
 ```
 
 Dear ImGui n'est pas versionné : `setup_imgui.sh` le récupère au commit épinglé
@@ -192,5 +255,5 @@ dans `imgui_pin.env`.
 © 2026 Arnaud Verhille, professeur de physique-chimie.
 
 CrocElec est un logiciel libre, distribué sous licence
-[GNU GPL version 3](LICENSE), sans aucune garantie. Dear ImGui (MIT), GLFW (zlib)
-et la police DejaVu gardent leurs propres licences.
+[GNU GPL version 3](LICENSE), sans aucune garantie. Dear ImGui (MIT), GLFW (zlib),
+miniaudio (domaine public ou MIT-0) et la police DejaVu gardent leurs propres licences.

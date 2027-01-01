@@ -128,9 +128,10 @@ EM_JS(void, js_demander_fichier, (), {
 
 namespace croc::web {
 
-void telecharger(const std::string& nom, const std::string& contenu, const char* typeMime)
+bool telecharger(const std::string& nom, const std::string& contenu, const char* typeMime)
 {
     js_telecharger(nom.c_str(), contenu.c_str(), typeMime);
+    return true;
 }
 
 void telechargerOctets(const std::string& nom, const std::string& octets, const char* typeMime)

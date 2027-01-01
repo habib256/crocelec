@@ -1,11 +1,19 @@
 #!/bin/bash
 # CrocElec — récupération de Dear ImGui (branche docking, commit épinglé).
 # Le pin vit dans imgui_pin.env : setup et CI lisent la même source.
+#   ./setup_imgui.sh                     ImGui, et les paquets système nécessaires
+#   ./setup_imgui.sh --sources-seules    ImGui seul, au commit épinglé ou rien :
+#                                        pour la CI, les conteneurs et Windows
 set -e
 cd "$(dirname "$0")"
 source ./imgui_pin.env
 
-if [[ "$OSTYPE" == "darwin"* ]]; then
+seules=non
+[[ "${1:-}" == "--sources-seules" ]] && seules=oui
+
+if [[ $seules == oui ]]; then
+    :
+elif [[ "$OSTYPE" == "darwin"* ]]; then
     command -v brew >/dev/null && brew list glfw >/dev/null 2>&1 || brew install glfw
 elif [[ "$OSTYPE" == "linux-gnu"* ]]; then
     if   command -v apt    >/dev/null; then sudo apt install -y cmake libglfw3-dev libgl1-mesa-dev g++
@@ -25,6 +33,9 @@ fi
 # force-pushé à chaque rebase et la tête n'est alors plus ce qu'on a testé.
 if git -C imgui fetch --depth 1 origin "$IMGUI_COMMIT" 2>/dev/null; then
     git -C imgui checkout -q FETCH_HEAD
+elif [[ $seules == oui ]]; then
+    echo "  ! commit $IMGUI_COMMIT introuvable"
+    exit 1
 else
     echo "  ! commit $IMGUI_COMMIT introuvable — repli sur origin/$IMGUI_BRANCH"
     git -C imgui fetch --depth 1 origin "$IMGUI_BRANCH"

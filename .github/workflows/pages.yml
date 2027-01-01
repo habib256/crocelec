@@ -14,9 +14,6 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
-env:
-  EMSDK_VERSION: 6.0.8     # version essayée sur Chromium 81 : la changer impose de refaire l'essai
-
 jobs:
   construire:
     runs-on: ubuntu-latest
@@ -29,18 +26,13 @@ jobs:
           ./setup_imgui.sh
       - name: Recette du solveur
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCROCELEC_MINIAUDIO=OFF
           cmake --build build -j 4 --target crocelec_tests
           ./build/crocelec_tests
       - name: Emscripten
-        run: |
-          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
-          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
-          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+        run: packaging/web/installer_emscripten.sh "$RUNNER_TEMP/emsdk"
       - name: Version web
-        run: |
-          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
-          ./build_wasm.sh
+        run: packaging/web/construire.sh
       - uses: actions/upload-pages-artifact@v5
         with:
           path: build-web/site

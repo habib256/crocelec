@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 5 écrit toujours l'heure en blanc : barres foncées. Ensuite, beiges comme l'interface. -->
+<resources>
+    <style name="ThemeCommun" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#306BC4</item>
+        <item name="android:windowBackground">@color/beige</item>
+        <item name="android:statusBarColor">#555349</item>
+    </style>
+    <style name="Theme" parent="ThemeCommun" />
+</resources>

@@ -14,7 +14,7 @@ Corrigé le 31/12/2026, avec un test de recette pour ce qui relève du calcul.
 - [x] Ampèremètre en dérivation et voltmètre en série : signalés, nommés et expliqués ;
       l'ampèremètre a un fusible de 10 A.
 - [x] Virgule décimale dans les réglages, à l'affichage comme à la saisie.
-- [x] Consignes de la Bibliothèque à jour ; les TP qui en ont besoin ouvrent le mode complet.
+- [x] Consignes de la Bibliothèque à jour ; les TP qui en ont besoin ouvrent leur panneau, même en mode Collège.
 - [x] « Relever » note le récepteur étudié, même quand on vient de régler la pile.
 - [x] Fichiers `.croc` relus exactement ; réglage de multimètre invalide refusé.
 - [x] Un fil en l'air est à 0 V, et non à mi-chemin entre ses voisins.
@@ -53,7 +53,7 @@ Essayé le 31/12/2026 sur une Galaxy Tab A 10.1 (SM-T580, Android 8.1, Chrome 13
 - [x] Résistance : **code couleurs** affiché et modifiable.
 - [x] Potentiomètre, diode, buzzer, photorésistance et thermistance (en mode Lycée seulement).
 - [ ] **[prof]** Lesquels montrer aussi au collège ? (§ 6.2 les y prévoit)
-- [x] Son du buzzer et des haut-parleurs (navigateur et Mac ; rien sous Linux ni Windows).
+- [x] Son du buzzer et des haut-parleurs (sous Windows et Linux : construit, jamais écouté).
 - [ ] Force contre-électromotrice du moteur simple (celui « avec son axe » l'a).
 - [ ] Couleur de la DEL ; fil résistant (exercice du fil de 100 m).
 
@@ -94,7 +94,12 @@ Essayé le 31/12/2026 sur une Galaxy Tab A 10.1 (SM-T580, Android 8.1, Chrome 13
 
 - [x] Licence : GNU GPL version 3, auteur Arnaud Verhille.
 - [ ] **[prof] Confirmer le nom** « CrocElec » au regard de la marque Crocodile Clips. (§ 13 G)
-- [ ] Paquets macOS, Windows et Linux. La version Windows n'a jamais été compilée.
+- [ ] Paquets macOS, Windows, Linux, Raspberry Pi, Android et web : scripts et CI écrits ;
+      reste à voir la CI passer, Windows surtout, jamais compilé avec Visual Studio.
+- [ ] **[prof]** Clé de signature Android, à ranger dans les secrets du dépôt (voir
+      `packaging/android/construire.sh`) avant la première publication : sans elle, chaque
+      mise à jour oblige à désinstaller, donc à perdre ses montages.
+- [ ] Essayer les paquets sur de vraies machines : Windows, Raspberry Pi, tablette, Mac Intel.
 - [ ] Bureau : vrai sélecteur de fichiers, ouverture par double-clic ou dépôt,
       copie de secours automatique (elle n'existe que sur le web). (§ 6.10)
 - [ ] Fiche prof et fiches élèves.
@@ -124,7 +129,7 @@ Essayé le 31/12/2026 sur une Galaxy Tab A 10.1 (SM-T580, Android 8.1, Chrome 13
 - [x] TP Pierron « dipôle RC », RLC, filtre RC.
 - [x] TP d'électricité de l'option MPI (n° 1, 4 à 9, 11 à 16).
 - [ ] **[prof]** Relire les consignes de ces TP, réécrites pour CrocElec.
-- [ ] Retenir le mode Lycée d'une séance à l'autre.
+- [ ] Retenir le mode Collège d'une séance à l'autre.
 - [ ] Inverseur double (bipolaire) en un seul composant ; aujourd'hui, deux inverseurs couplés.
 
 ## Hors périmètre

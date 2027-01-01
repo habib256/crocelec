@@ -35,7 +35,7 @@ struct Famille {
 };
 
 // Mêmes familles que l'original. Semi-conducteurs et portes logiques, hors du
-// programme du collège, n'apparaissent qu'en mode Lycée.
+// programme du collège, disparaissent en mode Collège (menu Options).
 const std::vector<Famille>& familles()
 {
     static const std::vector<Famille> f = {
@@ -64,8 +64,6 @@ const std::vector<Famille>& familles()
 
 bool visible(const App& app, const Entree& e)
 {
-    // En mode simple, voltmètre et ampèremètre suffisent.
-    if (app.reglages.modeSimple && !app.reglages.lycee && e.kind == Kind::Multimetre) return false;
     if (e.niveau == 2 && !app.reglages.lycee) return false;
     // Un élève de 4e voit aussi ce qui a servi en 6e et en 5e.
     return app.reglages.niveau == 0 || e.niveau >= app.reglages.niveau;
@@ -266,7 +264,7 @@ void dessineCrocodile(ImDrawList* dl, ImVec2 c, float r, bool mord)
 void barreOutils(App& app)
 {
     app.aideBarre.clear();
-    const float cote = std::max(40.0f, ImGui::GetFontSize() * 2.2f);    // ≥ 44 px en mode simple
+    const float cote = std::max(40.0f, ImGui::GetFontSize() * 2.2f);    // ≥ 44 px en mode Collège
     const float hauteur = cote + 10.0f;
     ImGuiViewport* vp = ImGui::GetMainViewport();
 

@@ -7,9 +7,7 @@
 #include "Couleurs.h"
 #include "Format.h"
 
-#ifdef __EMSCRIPTEN__
 #include "Web.h"
-#endif
 
 #include <algorithm>
 #include <cmath>
@@ -67,7 +65,7 @@ bool arrondir(double& valeur, float v, int dec)
 // clavier de la tablette. Rien de plus à la souris, où Ctrl+clic suffit.
 bool saisirAuDoigt(const char* nom, double& valeur, float mini, float maxi, int dec)
 {
-#ifdef __EMSCRIPTEN__
+#ifdef CROC_SANS_DISQUE
     if (!web::tactile()) return false;
     ImGui::SameLine();
     ImGui::PushID(nom);
@@ -832,7 +830,7 @@ void panneauBibliotheque(App& app)
     const struct { const char* libelle; int niveau; } niveaux[] = {
         {"6e", 6}, {"5e", 5}, {"4e", 4}, {"3e", 3}, {"Lycée", 2}, {"Toutes", 0}};
     for (const auto& n : niveaux) {
-        if (n.niveau == 2 && !app.reglages.lycee) continue;      // Options > Mode Lycée
+        if (n.niveau == 2 && !app.reglages.lycee) continue;      // absent en mode Collège (menu Options)
         ImGui::SameLine();
         const bool actif = (app.reglages.niveau == n.niveau);
         if (actif) ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(150, 185, 235, 255));
@@ -866,8 +864,8 @@ void panneauBibliotheque(App& app)
             app.montageOuvert();
             app.reglerAxes(ex.axes ? ex.axes : "");
             app.vitesseTemps = ex.vitesse;
-            if (ex.panneau && app.reglages.modeSimple && std::string(ex.panneau) != "Courbe" && !app.reglages.lycee)
-                app.note("Ce montage demande le mode complet : il vient de s'ouvrir. Pour en sortir, Options > Mode simple.");
+            if (ex.panneau && !app.reglages.lycee)
+                app.note(std::string("Ce montage se sert du panneau ") + ex.panneau + " : il vient de s'ouvrir.");
             if (ex.attendu && ex.attendu[0]) app.note(std::string("Attendu : ") + ex.attendu);
             app.recalculer();
         }
