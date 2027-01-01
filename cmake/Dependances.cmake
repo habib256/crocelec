@@ -1,4 +1,4 @@
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Bibliothèques téléchargées à la configuration, versions et empreintes épinglées.
 # Sans réseau : -DFETCHCONTENT_SOURCE_DIR_GLFW=<dossier> et -DCROCELEC_MINIAUDIO_DIR=<dossier>.
 

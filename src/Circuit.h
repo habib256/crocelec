@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Circuit.h — le montage : dipôles posés sur la grille, et la netlist qu'on
 // en extrait (nœuds, degrés, branches parallèles).
 //

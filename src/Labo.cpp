@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Labo.cpp — oscilloscope et tracé d'une grandeur en fonction d'une autre
 // (mode Lycée).
 #include "App.h"

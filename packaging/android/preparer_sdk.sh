@@ -1,5 +1,5 @@
 #!/bin/bash
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Installe dans ANDROID_HOME ce que demande android/app/build.gradle (pour la CI :
 # les versions de la machine changent sans prévenir, pas celles-ci).
 set -euo pipefail

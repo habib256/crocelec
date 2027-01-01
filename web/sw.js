@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Copie locale du site, pour l'ouvrir sans Internet. build_wasm.sh remplace
 // @VERSION@ par l'empreinte des fichiers : une nouvelle version, un nouveau cache.
 var version = '@VERSION@';

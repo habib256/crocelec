@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Android.cpp — l'application Android : fenêtre, doigts, clavier et fichiers.
 //
 // Fournit Fenetre.h (à la place de GLFW) et Web.h (à la place du navigateur) :

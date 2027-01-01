@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Barre.cpp — barre d'icônes, barre d'état et crocodile.
 //
 // L'écran reprend l'organisation de Crocodile Clips 3 : une rangée d'icônes par

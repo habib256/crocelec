@@ -1,5 +1,5 @@
 #!/bin/bash
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Construit puis essaie les paquets dans un conteneur Docker, comme la CI.
 #   packaging/linux/conteneur.sh construire [linux | raspberry]
 #   packaging/linux/conteneur.sh verifier   [linux | raspberry]

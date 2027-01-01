@@ -1,5 +1,5 @@
 #!/bin/bash
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Contrôle l'image disque telle qu'un élève la reçoit : montée, copiée, lancée.
 #   packaging/macos/verifier.sh             tout, fenêtre comprise
 #   packaging/macos/verifier.sh --paquet    le paquet seul, sans ouvrir de fenêtre

@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Dossiers.h — où CrocElec lit et écrit sur un ordinateur (versions de bureau).
 //
 // Lancé depuis le Finder, un menu ou une AppImage, un logiciel démarre dans « / »

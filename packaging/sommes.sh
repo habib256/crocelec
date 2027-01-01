@@ -1,5 +1,5 @@
 #!/bin/bash
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Avant publication : dist/ contient chaque paquet de cette version et rien
 # d'autre, puis écrit dist/SHA256SUMS.txt. Un nouveau paquet s'ajoute à la liste.
 #   packaging/sommes.sh [dossier]     dist/ à défaut

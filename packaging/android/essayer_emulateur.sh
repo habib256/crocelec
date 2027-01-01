@@ -1,5 +1,5 @@
 #!/bin/bash
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Pour la CI (Linux x86_64) : lance un émulateur Android, puis essayer.sh.
 #   packaging/android/essayer_emulateur.sh [fichier.apk]
 # NIVEAU choisit la version d'Android (34 par défaut, soit Android 14).

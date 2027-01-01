@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // CrocElec pour Android : une seule activité, aucune bibliothèque Java extérieure.
 // À lancer par packaging/android/construire.sh, ou à ouvrir dans Android Studio.
 pluginManagement {

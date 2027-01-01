@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Son.cpp — sortie audio : Web Audio dans un navigateur, AudioToolbox sur Mac,
 // miniaudio ailleurs (WASAPI, PulseAudio, ALSA, AAudio : choisi au lancement).
 // Construit sans miniaudio, CrocElec y reste muet.

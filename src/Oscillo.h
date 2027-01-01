@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Oscillo.h — l'oscilloscope de paillasse : ses réglages, et ce que trace le spot.
 //
 // Un appareil analogique à deux voies et deux bases de temps (A, et B retardée).

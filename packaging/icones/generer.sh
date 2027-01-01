@@ -1,5 +1,5 @@
 #!/bin/bash
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Régénère les images de ce dossier à partir de crocelec.svg (sur Mac : rsvg-convert
 # et iconutil). Les fichiers produits sont versionnés : la CI ne lance pas ce script.
 set -euo pipefail

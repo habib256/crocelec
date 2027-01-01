@@ -1,4 +1,4 @@
-# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+# CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Application Android : la bibliothèque que charge Activite.java. Inclus par
 # CMakeLists.txt, lui-même appelé par android/app/build.gradle avec le CMake du NDK.
 # Même chemin de rendu que la version web : OpenGL ES 2.

@@ -1,4 +1,4 @@
-// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+// CrocElec — © 2026 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // test_solveur.cpp — recette chiffrée du solveur.
 //
 // Chaque cas reprend une valeur écrite noir sur blanc dans mes cours ou dans
