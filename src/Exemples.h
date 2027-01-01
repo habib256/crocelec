@@ -15,9 +15,13 @@ struct Exemple {
     const char* chapitre;
     const char* attendu;
     void (*construire)(Circuit&);
-    const char* panneau = nullptr;   // panneau du mode complet indispensable au montage
+    const char* panneau = nullptr;   // panneau indispensable au montage
+    const char* consigne = nullptr;  // étapes du TP, affichées sous le montage ouvert
+    double vitesse = 1.0;            // écoulement du temps à l'ouverture (0,1 : dix fois ralenti)
+    const char* axes = nullptr;      // Tracé : « I(R1);U(R1) » (abscisse ; ordonnée). Oscilloscope : « V1;V2 »
 };
 
 const std::vector<Exemple>& exemples();
+const std::vector<Exemple>& exemplesMpi();    // ExemplesMpi.cpp, déjà compris dans exemples()
 
 } // namespace croc

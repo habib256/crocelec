@@ -90,6 +90,17 @@ EM_JS(void, js_telecharger, (const char* nom, const char* contenu, const char* t
     setTimeout(function() { URL.revokeObjectURL(lien.href); }, 10000);
 });
 
+EM_JS(void, js_telecharger_octets, (const char* nom, const char* octets, int taille, const char* type), {
+    var blob = new Blob([HEAPU8.slice(octets, octets + taille)], { type: UTF8ToString(type) });
+    var lien = document.createElement('a');
+    lien.href = URL.createObjectURL(blob);
+    lien.download = UTF8ToString(nom);
+    document.body.appendChild(lien);
+    lien.click();
+    document.body.removeChild(lien);
+    setTimeout(function() { URL.revokeObjectURL(lien.href); }, 10000);
+});
+
 EM_JS(void, js_demander_fichier, (), {
     var champ = document.createElement('input');
     champ.type = 'file';
@@ -119,6 +130,11 @@ namespace croc::web {
 void telecharger(const std::string& nom, const std::string& contenu, const char* typeMime)
 {
     js_telecharger(nom.c_str(), contenu.c_str(), typeMime);
+}
+
+void telechargerOctets(const std::string& nom, const std::string& octets, const char* typeMime)
+{
+    js_telecharger_octets(nom.c_str(), octets.data(), (int)octets.size(), typeMime);
 }
 
 void demanderFichier() { js_demander_fichier(); }

@@ -35,7 +35,7 @@ Chaque push sur `main` met le site à jour, si la recette passe
 ## Recette
 
 ```bash
-./build/crocelec_tests      # 168 vérifications chiffrées, tirées des cours
+./build/crocelec_tests      # 491 vérifications chiffrées, tirées des cours
 ```
 
 Chaque test reprend une valeur écrite dans un chapitre : 9 V et cinq lampes en
@@ -52,7 +52,7 @@ montrée à un élève est devenue fausse.
 | **V2 — 4e** | multimètre à calibres, relevés, export CSV, build tablette | **fait** ; build web à valider sur Galaxy Tab 4, disposition « Tablette » à faire |
 | **V3 — 3e** | générateur réglable, caractéristique U = f(I), puissance et énergie | **fait**, sauf le glisser-déposer d'une grandeur vers le graphique |
 
-Déjà utilisable en classe : les dix-huit montages de la **Bibliothèque** —
+Déjà utilisable en classe : les dix-huit montages de collège de la **Bibliothèque** —
 circuit simple, série, dérivation, TP 9 V / 5 lampes, loi d'Ohm avec voltmètre
 et ampèremètre, mesure au multimètre, caractéristique U = f(I) d'une résistance
 puis d'une lampe, DEL protégée, guirlande, court-circuit, test conducteur /
@@ -127,6 +127,19 @@ Restent à saisir, faute du schéma exact du cours : le circuit mixte du TP
 - **Sécurité et pannes** : clic droit (ou appui long) sur un dipôle pour le faire griller, le
   remplacer, inverser une pile ; lampe et DEL qui grillent ; court-circuit
   signalé et commenté.
+- **Code couleurs** des résistances, affiché et modifiable anneau par anneau.
+- **Export du schéma** en PNG ou SVG (Fichier > Exporter une image), sans les
+  mesures pour une évaluation, sur fond blanc pour l'imprimante.
+- **Mode Lycée** (menu Options, éteint au démarrage) : condensateur, bobine, GBF,
+  potentiomètre, inverseur, diode, thermistance, photorésistance, buzzer,
+  transistor NPN, amplificateur opérationnel, portes logiques, masse et points
+  nommés. Trois panneaux s'y ajoutent : **Courbe** (q, u, i en fonction du temps),
+  **Oscilloscope** (deux voies, V/div, s/div, échantillonnage) et **Tracé** (une
+  grandeur en fonction d'une autre, point par point, avec coefficient directeur et
+  CSV). Quarante montages : piles et inverseurs, TP RC, RLC, filtre, et les TP
+  d'électricité de l'option MPI (n° 1, 4 à 9, 11 à 16).
+  Modèles simplifiés : seuil net pour les diodes, AOP et portes alimentés
+  d'office, buzzer muet (il dessine des ondes).
 - **Fichiers** : format `.croc` texte, lisible et versionnable.
 
 ## Structure
@@ -139,7 +152,12 @@ src/Barre.cpp     barre d'icônes par familles, barre d'état, crocodile
 src/Panels.cpp    Propriétés, Mesures, Lois, Journal, Bibliothèque
 src/Multimetre.*  multimètre : boîtier, écran, sélecteur, bornes
 src/Instruments.* tableau de relevés, tracé U = f(I)
+src/Courbe.cpp    grandeurs en fonction du temps (mode Lycée)
+src/Labo.cpp      oscilloscope, tracé d'une grandeur selon une autre (mode Lycée)
+src/Export.cpp    schéma en PNG et SVG ; Png.* écrit le fichier, Toile.h le dessin
+src/Couleurs.*    code couleurs des résistances
 src/Exemples.cpp  montages du cours livrés avec le logiciel
+src/ExemplesMpi.cpp  montages des TP de l'option MPI (mode Lycée)
 src/Format.*      écriture française des grandeurs (virgule, mA, kΩ)
 src/Serialize.*   fichiers .croc
 src/Web.*         téléchargement et ouverture de fichiers dans le navigateur

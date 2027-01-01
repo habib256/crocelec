@@ -4,6 +4,7 @@
 // des nombres, il énonce la loi du programme et montre qu'elle est vérifiée
 // sur le montage de l'élève (§ 6.5 du cahier des charges).
 #include "App.h"
+#include "Couleurs.h"
 #include "Format.h"
 
 #ifdef __EMSCRIPTEN__
@@ -100,6 +101,76 @@ bool glisseur(const char* nom, double& valeur, float mini, float maxi, int dec, 
     return saisirAuDoigt(nom, valeur, mini, maxi, dec) || glisse;
 }
 
+// ── Code couleurs (4e ch.9) ──────────────────────────────────────────────
+
+ImU32 teinte(int chiffre)
+{
+    const unsigned t = teinteCouleur(chiffre);
+    return IM_COL32(t >> 16 & 255, t >> 8 & 255, t & 255, 255);
+}
+
+// La résistance telle qu'on la tient en main. Un anneau se change en le
+// cliquant ; le dernier (précision) est donné. Rend vrai si la valeur a changé.
+bool codeCouleurs(double& ohms)
+{
+    Anneaux a = anneauxDe(ohms);
+    const int nb = a.nb + 2;                       // chiffres, multiplicateur, précision
+    const int precision = a.nb == 2 ? -1 : 1;      // or : 5 %, marron : 1 %
+    const float em = ImGui::GetFontSize(), h = em * 2.4f, l = em * 14.0f;
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 c1(o.x + em * 1.5f, o.y), c2(o.x + l - em * 1.5f, o.y + h);
+    dl->AddLine(ImVec2(o.x, o.y + h * 0.5f), ImVec2(o.x + l, o.y + h * 0.5f), IM_COL32(140, 142, 148, 255), em * 0.16f);
+    dl->AddRectFilled(c1, c2, IM_COL32(232, 214, 176, 255), em * 0.5f);
+    dl->AddRect(c1, c2, IM_COL32(150, 130, 90, 255), em * 0.5f);
+
+    bool change = false;
+    for (int k = 0; k < nb; ++k) {
+        const bool dernier = k == nb - 1;
+        const int couleur = dernier ? precision : k < a.nb ? a.chiffre[k] : a.multiplicateur;
+        const float x = dernier ? c2.x - em * 1.7f : c1.x + em * (0.7f + 1.75f * k);
+        const ImVec2 p(x, o.y), q(x + em * 0.9f, o.y + h);
+        ImGui::PushID(k);
+        ImGui::SetCursorScreenPos(ImVec2(x - em * 0.4f, o.y));
+        const bool clic = ImGui::InvisibleButton("anneau", ImVec2(em * 1.7f, h));      // plus large que l'anneau : au doigt
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", nomCouleur(couleur));
+        dl->AddRectFilled(p, q, teinte(couleur));
+        dl->AddRect(p, q, ImGui::IsItemHovered() && !dernier ? IM_COL32(20, 110, 200, 255) : IM_COL32(110, 95, 65, 255), 0, 0,
+                    ImGui::IsItemHovered() && !dernier ? 3.0f : 1.0f);
+        if (clic && !dernier) ImGui::OpenPopup("couleur");
+        if (ImGui::BeginPopup("couleur")) {
+            // Le premier chiffre n'est jamais 0 ; le multiplicateur s'arrête à 10 Mohm.
+            const int debut = k == 0 ? 1 : k < a.nb ? 0 : -2, fin = k < a.nb ? 9 : 6;
+            for (int v = debut; v <= fin; ++v) {
+                ImGui::PushID(v);
+                const ImVec2 s = ImGui::GetCursorScreenPos();
+                const std::string nom = std::string("       ") + nomCouleur(v) + "  (" +
+                                        (k < a.nb ? std::to_string(v) : "x " + fmtCourt(std::pow(10.0, v), 2)) + ")";
+                if (ImGui::Selectable(nom.c_str(), v == couleur)) {
+                    (k < a.nb ? a.chiffre[k] : a.multiplicateur) = v;
+                    ohms = valeurDe(a);
+                    change = true;
+                }
+                ImDrawList* pl = ImGui::GetWindowDrawList();
+                pl->AddRectFilled(s, ImVec2(s.x + em * 1.4f, s.y + em), teinte(v));
+                pl->AddRect(s, ImVec2(s.x + em * 1.4f, s.y + em), IM_COL32(110, 95, 65, 255));
+                ImGui::PopID();
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::PopID();
+    }
+    ImGui::SetCursorScreenPos(o);
+    ImGui::Dummy(ImVec2(l, h));
+
+    std::string noms;
+    for (int k = 0; k < a.nb; ++k) noms += std::string(nomCouleur(a.chiffre[k])) + ", ";
+    noms += std::string(nomCouleur(a.multiplicateur)) + ", " + nomCouleur(precision);
+    ligne("%s : %s à %s près", noms.c_str(), fmtResistance(valeurDe(a)).c_str(), a.nb == 2 ? "5 %" : "1 %");
+    if (!a.exact) ImGui::TextDisabled("C'est la valeur la plus proche qui a un code.");
+    return change;
+}
+
 } // namespace
 
 // ── Propriétés ───────────────────────────────────────────────────────────
@@ -133,10 +204,10 @@ void contenuProprietes(App& app)
     bool change = false;
     switch (e.kind) {
     case Kind::Pile: {
-        if (curseur("Tension", e.valeur, 0.0f, 24.0f, 2, "V")) change = true;
+        if (curseur("Tension", e.valeur, app.reglages.lycee ? -15.0f : 0.0f, 24.0f, 2, "V")) change = true;
         ImGui::TextDisabled("Piles usuelles :");
-        const double usuelles[] = {1.5, 4.5, 6.0, 9.0, 12.0};
-        for (double u : usuelles) {
+        static const std::vector<double> college = {1.5, 4.5, 6.0, 9.0, 12.0}, lycee = {0.0, 4.5, 6.0, 10.0, 12.0};
+        for (double u : app.reglages.lycee ? lycee : college) {
             ImGui::SameLine();
             if (ImGui::SmallButton((fmtCourt(u, 1) + " V").c_str())) { e.valeur = u; change = true; }
         }
@@ -145,14 +216,19 @@ void contenuProprietes(App& app)
         break;
     }
     case Kind::Resistance: {
-        if (glisseur("Résistance", e.valeur, 0.1f, 100000.0f, 1, kOhm)) change = true;
-        const double usuelles[] = {10, 33, 82, 100, 270, 350, 1000};
-        for (double r : usuelles) {
-            ImGui::SameLine(0.0f, 4.0f);
-            char lib[24];
-            std::snprintf(lib, sizeof lib, "%g", r);
-            if (ImGui::SmallButton(lib)) { e.valeur = r; change = true; }
+        const bool grandes = app.reglages.lycee || e.valeur > 100000.0;     // circuit RC : des mégohms
+        if (grandes ? curseur("Résistance", e.valeur, 1.0f, 1e7f, 1, kOhm, true)
+                    : glisseur("Résistance", e.valeur, 0.1f, 100000.0f, 1, kOhm)) change = true;
+        static const std::vector<double> college = {10, 33, 82, 100, 270, 350, 1000};
+        static const std::vector<double> lycee = {100, 1000, 10000, 100000, 1e6, 2e6, 5e6};
+        for (double r : grandes ? lycee : college) {
+            if (r != (grandes ? lycee : college)[0]) ImGui::SameLine(0.0f, 4.0f);
+            const std::string lib = r >= 1e6 ? fmtCourt(r / 1e6, 1) + " M" : r >= 1e4 ? fmtCourt(r / 1e3, 1) + " k" : fmtCourt(r, 1);
+            if (ImGui::SmallButton(lib.c_str())) { e.valeur = r; change = true; }
         }
+        ImGui::Spacing();
+        ImGui::TextDisabled("Code couleurs : clique un anneau pour le changer.");
+        if (codeCouleurs(e.valeur)) change = true;
         break;
     }
     case Kind::Moteur: {
@@ -192,9 +268,16 @@ void contenuProprietes(App& app)
         }
         break;
     }
+    case Kind::Diode:
     case Kind::Del: {
         double milli = e.valeur2 * 1000.0;
-        if (curseur("Tension de seuil", e.valeur, 1.5f, 3.5f, 2, "V")) change = true;
+        const bool led = e.kind == Kind::Del;
+        if (curseur("Tension de seuil", e.valeur, led ? 1.5f : 0.2f, led ? 3.5f : 1.0f, 2, "V")) change = true;
+        if (app.reglages.lycee && curseur("Température", e.calibre, 1.0f, 100.0f, 0, "°C")) change = true;
+        if (!led) {
+            if (e.grillee && ImGui::SmallButton("Remplacer la diode")) { e.grillee = false; change = true; }
+            break;
+        }
         if (curseur("Intensité maximale", milli, 5.0f, 100.0f, 0, "mA")) { e.valeur2 = milli / 1000.0; change = true; }
         if (e.grillee) {
             ImGui::TextColored(kRouge, "DEL grillée : il lui faut une résistance de protection.");
@@ -270,6 +353,102 @@ void contenuProprietes(App& app)
                                     : "Circuit ouvert : aucun courant ne circule.");
         break;
     }
+    case Kind::Condensateur: {
+        double micro = e.valeur * 1e6;
+        bool neuf = curseur("Capacité", micro, 0.1f, 10000.0f, 1, "µF", true);
+        const double usuelles[] = {1, 4, 10, 100, 1000};
+        for (double c : usuelles) {
+            if (c != usuelles[0]) ImGui::SameLine(0.0f, 4.0f);
+            if (ImGui::SmallButton(fmtCourt(c, 0).c_str())) { micro = c; neuf = true; }
+        }
+        if (neuf) {
+            // Changer de capacité, c'est changer de composant : le nouveau est vide.
+            e.valeur = micro / 1e6;
+            e.uC = 0;
+            app.effacerCourbe();
+            change = true;
+        }
+        if (ImGui::Button("Décharger")) { e.uC = 0; app.recalculer(); }
+        break;
+    }
+    case Kind::Bobine: {
+        double milli = e.valeur * 1000.0;
+        if (curseur("Inductance", milli, 1.0f, 10000.0f, 1, "mH", true)) { e.valeur = milli / 1000.0; change = true; }
+        if (curseur("Résistance", e.valeur2, 0.0f, 100.0f, 1, kOhm)) change = true;
+        ImGui::TextDisabled("Une bobine réelle a toujours une petite résistance.");
+        break;
+    }
+    case Kind::Gbf: {
+        int forme = formeGbf(e);
+        const char* formes[] = {"sinus", "carré", "triangle"};
+        for (int k = 1; k <= 3; ++k) {
+            if (k > 1) ImGui::SameLine();
+            if (ImGui::RadioButton(formes[k - 1], &forme, k)) { e.calibre = k; change = true; }
+        }
+        if (app.reglages.lycee) { ImGui::SameLine(); if (ImGui::RadioButton("voix", &forme, 4)) { e.calibre = 4; change = true; } }
+        if (curseur("Amplitude", e.valeur, 0.0f, 20.0f, 1, "V")) change = true;
+        if (curseur("Fréquence", e.valeur2, 0.1f, 10000.0f, 1, "Hz", true)) change = true;
+        ImGui::TextDisabled("U et I affichés sont ceux de l'instant.");
+        break;
+    }
+    case Kind::Potentiometre: {
+        double pourcent = e.valeur2 * 100.0;
+        if (curseur("Curseur", pourcent, 0.0f, 100.0f, 1, "%%")) { e.valeur2 = pourcent / 100.0; change = true; }
+        if (curseur("Résistance totale", e.valeur, 10.0f, 1e6f, 0, kOhm, true)) change = true;
+        break;
+    }
+    case Kind::Thermistance:
+        if (curseur("Température", e.valeur2, -20.0f, 120.0f, 0, "°C")) change = true;
+        if (curseur("Résistance à 25 °C", e.valeur, 100.0f, 1e5f, 0, kOhm, true)) change = true;
+        break;
+    case Kind::Photoresistance:
+        if (curseur("Éclairement", e.valeur2, 0.0f, 100.0f, 0, "%%")) change = true;
+        if (ImGui::SmallButton("Obscurité")) { e.valeur2 = 0; change = true; }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Pleine lumière")) { e.valeur2 = 100; change = true; }
+        if (curseur("Résistance éclairée", e.valeur, 50.0f, 1e4f, 0, kOhm, true)) change = true;
+        break;
+    case Kind::Buzzer:
+        if (curseur("Résistance", e.valeur, 50.0f, 5000.0f, 0, kOhm, true)) change = true;
+        ImGui::TextDisabled(e.allume ? "Il sonne." : "Il ne sonne pas : il lui faut au moins 2 V.");
+        break;
+    case Kind::Transistor:
+        if (curseur("Gain", e.valeur, 10.0f, 500.0f, 0, "", true)) change = true;
+        ImGui::BulletText("IB = %s", fmtIntensite(e.ic).c_str());
+        ImGui::BulletText("IC = %s", fmtIntensite(e.i).c_str());
+        ImGui::TextDisabled(e.grillee ? "Grillé." : e.etat == 0 ? "Bloqué : aucun courant ne passe."
+                                                 : e.etat == 1 ? "Régime linéaire : IC = gain x IB."
+                                                               : "Saturé : IC ne dépend plus de IB.");
+        if (e.grillee && ImGui::SmallButton("Remplacer")) { e.grillee = false; change = true; }
+        break;
+    case Kind::Aop: {
+        if (curseur("Saturation haute", e.valeur, 1.0f, 18.0f, 1, "V")) change = true;
+        if (curseur("Saturation basse", e.valeur2, -18.0f, 0.0f, 1, "V")) change = true;
+        if (ImGui::SmallButton("-15 V / +15 V")) { e.valeur = 15; e.valeur2 = -15; change = true; }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("0 / 5 V")) { e.valeur = 5; e.valeur2 = 0; change = true; }
+        ImGui::TextDisabled(e.etat == 0 ? "Régime linéaire : les deux entrées sont au même potentiel."
+                                        : "Régime saturé : la sortie est bloquée à son maximum ou à son minimum.");
+        break;
+    }
+    case Kind::Porte: {
+        int f = variante(e);
+        for (int k = 0; k < nbPortes(); ++k) {
+            if (k && k != 3) ImGui::SameLine();
+            if (ImGui::RadioButton(nomPorte(k), &f, k)) { e.valeur = k; change = true; }
+        }
+        break;
+    }
+    case Kind::Inverseur: {
+        bool couple = e.valeur > 0.5;
+        if (ImGui::Button("Basculer")) { basculer(app.circuit, app.selection); change = true; }
+        if (ImGui::Checkbox("Couplé avec les autres inverseurs couplés", &couple)) { e.valeur = couple ? 1 : 0; change = true; }
+        break;
+    }
+    case Kind::EntreeLogique:
+        if (ImGui::Checkbox("Niveau 1", &e.ferme)) change = true;
+        if (curseur("Tension du niveau 1", e.valeur, 1.0f, 15.0f, 1, "V")) change = true;
+        break;
     case Kind::Voltmetre:
     case Kind::Amperemetre:
     case Kind::Multimetre:
@@ -281,11 +460,12 @@ void contenuProprietes(App& app)
     }
 
     // Un appareil de mesure a son propre écran : c'est à l'élève de l'y lire.
-    if (!estAppareil(e.kind)) {
+    if (!estAppareil(e.kind) && !estElectronique(e.kind)) {
         ImGui::Separator();
         ImGui::Text("Mesures");
         ImGui::BulletText("U = %s", fmtTension(std::fabs(e.u)).c_str());
         ImGui::BulletText("I = %s", fmtIntensite(std::fabs(e.i)).c_str());
+        if (e.kind == Kind::Condensateur) ImGui::BulletText("q = C x U = %s", fmtCharge(std::fabs(e.valeur * e.uC)).c_str());
         if (!estGenerateur(e.kind) && e.rEff > 0 && e.rEff < 1e6)
             ImGui::BulletText("R = %s", fmtResistance(e.rEff).c_str());
         ImGui::BulletText("P = %s", fmtPuissance(std::fabs(e.p)).c_str());
@@ -298,7 +478,7 @@ void contenuProprietes(App& app)
         return;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Supprimer ce dipôle")) {
+    if (ImGui::Button(estElectronique(e.kind) ? "Supprimer" : "Supprimer ce dipôle")) {
         app.supprimerSelection();
         return;
     }
@@ -326,6 +506,9 @@ void panneauMesures(App& app)
 
     if (app.diag.courtCircuit)
         ImGui::TextColored(kRouge, "Court-circuit ! Le générateur débite un courant énorme.");
+    else if (!app.diag.boucleFermee && std::any_of(app.circuit.elems.begin(), app.circuit.elems.end(), [](const Elem& e) {
+                 return e.kind == Kind::Condensateur && std::fabs(e.uC) > 0.01; }))
+        ImGui::TextColored(kGris, "Presque aucun courant : le condensateur garde sa charge.");
     else if (!app.diag.boucleFermee)
         ImGui::TextColored(kGris, "Aucun courant : la boucle n'est pas fermée.");
     else
@@ -345,15 +528,25 @@ void panneauMesures(App& app)
 
         for (int k = 0; k < (int)app.circuit.elems.size(); ++k) {
             const Elem& e = app.circuit.elems[k];
-            if (e.kind == Kind::Fil) continue;
+            if (e.kind == Kind::Fil || e.kind == Kind::Masse) continue;
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             const bool selectionne = (k == app.selection);
             if (ImGui::Selectable((e.nom + " (" + nomComposant(e.kind, variante(e)) + ")").c_str(), selectionne,
                                   ImGuiSelectableFlags_SpanAllColumns))
                 app.selection = k;
-            ImGui::TableNextColumn(); ImGui::TextUnformatted(fmtTension(std::fabs(e.u)).c_str());
-            ImGui::TableNextColumn(); ImGui::TextUnformatted(fmtIntensite(std::fabs(e.i)).c_str());
+            // Portes, AOP, entrées, points : ce qui compte est un potentiel.
+            const int nd = nbBornes(e.kind) == 1 ? e.na : e.kind == Kind::Non ? e.nb
+                         : (e.kind == Kind::Aop || e.kind == Kind::Porte || e.kind == Kind::Potentiometre) ? e.nc : -1;
+            if (nd >= 0) {
+                ImGui::TableNextColumn();
+                ImGui::Text("V = %s", fmtTension(nd < (int)app.circuit.net.potentiel.size() ? app.circuit.net.potentiel[nd] : 0.0).c_str());
+                for (int vide = 0; vide < 3; ++vide) { ImGui::TableNextColumn(); ImGui::TextDisabled("—"); }
+                continue;
+            }
+            const bool signe = app.reglages.lycee && estAppareil(e.kind);      // comme sur le schéma
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(fmtTension(signe ? e.u : std::fabs(e.u)).c_str());
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(fmtIntensite(signe ? e.i : std::fabs(e.i)).c_str());
             ImGui::TableNextColumn();
             if (estGenerateur(e.kind)) ImGui::TextDisabled("—");
             else if (e.rEff > 0 && e.rEff < 1e6) ImGui::TextUnformatted(fmtResistance(e.rEff).c_str());
@@ -385,13 +578,30 @@ void panneauLois(App& app)
         ImGui::End();
         return;
     }
-    if (c.net.nbCircuits == 0)
+    const bool elec = electronique(c);
+    if (app.diag.instable) {
+        ImGui::PushStyleColor(ImGuiCol_Text, kRouge);
+        ligne("Ce montage n'a pas d'état stable : une sortie revient sur sa propre entrée et la contredit.");
+        ImGui::PopStyleColor();
+    }
+    if (elec) {
+        ImGui::TextColored(kVert, "Montage électronique");
+        ligne("On y raisonne en potentiels, comptés depuis la masse. Passe la souris sur un fil pour lire le sien.");
+        for (const Elem& e : c.elems) {
+            const std::string nom = e.nom + " (" + nomComposant(e.kind, variante(e)) + ")";
+            if (e.kind == Kind::Transistor)
+                ligne("%s : IB = %s, IC = %s, %s", nom.c_str(), fmtIntensite(e.ic).c_str(), fmtIntensite(e.i).c_str(),
+                      e.etat == 0 ? "bloqué" : e.etat == 1 ? "régime linéaire, IC = gain x IB" : "saturé");
+            if (e.kind == Kind::Aop)
+                ligne("%s : %s", nom.c_str(), e.etat == 0 ? "régime linéaire, ses deux entrées sont au même potentiel" : "régime saturé");
+        }
+    } else if (c.net.nbCircuits == 0)
         ligne("Aucun circuit fermé pour l'instant : relie les composants en boucle.");
 
     // Circuit par circuit : deux montages posés côte à côte n'ont aucune
     // raison d'avoir la même intensité.
     const std::vector<std::vector<int>> groupes = c.groupesParalleles();
-    for (int n = 0; n < c.net.nbCircuits; ++n) {
+    for (int n = 0; n < (elec ? 0 : c.net.nbCircuits); ++n) {
         std::vector<int> noeuds;
         std::string noms;
         double imin = 1e30, imax = 0, uGen = 0, uRecepteurs = 0;
@@ -413,8 +623,10 @@ void panneauLois(App& app)
                 aGenerateur = true;
             } else if (estRecepteur(e.kind)) {
                 uRecepteurs += std::fabs(e.u);
+            } else if (e.kind == Kind::Condensateur || e.kind == Kind::Bobine) {
+                uRecepteurs += (e.p >= 0) ? std::fabs(e.u) : -std::fabs(e.u);    // négatif quand il se décharge
             }
-            if (estGenerateur(e.kind) || estRecepteur(e.kind)) noms += (noms.empty() ? "" : ", ") + e.nom;
+            if (estGenerateur(e.kind) || estRecepteur(e.kind) || estDynamique(e.kind)) noms += (noms.empty() ? "" : ", ") + e.nom;
         }
 
         ImGui::PushStyleColor(ImGuiCol_Text, kVert);
@@ -444,7 +656,7 @@ void panneauLois(App& app)
                 ImGui::Indent();
                 ligne("U générateur = %s", fmtTension(uGen).c_str());
                 ligne("somme des U des récepteurs = %s", fmtTension(uRecepteurs).c_str());
-                verdict(proche(uGen, uRecepteurs, 2e-2),
+                verdict(proche(uGen, uRecepteurs, 2e-2) || std::fabs(uGen - uRecepteurs) < 1e-3,
                         "La tension du générateur se partage entre les récepteurs.",
                         "Écart : il reste de la tension ailleurs (appareil de mesure).");
                 ImGui::Unindent();
@@ -501,7 +713,7 @@ void panneauLois(App& app)
     if (titre) ImGui::Unindent();
 
     // ── Puissance électrique (3e ch.7) ───────────────────────────────────
-    if (app.diag.boucleFermee) {
+    if (app.diag.boucleFermee && !elec) {
         double pRecue = 0;
         int nb = 0;
         ImGui::Spacing();
@@ -509,10 +721,10 @@ void panneauLois(App& app)
         ImGui::Indent();
         for (const Elem& e : c.elems) {
             if (e.kind != Kind::Lampe && e.kind != Kind::Resistance && e.kind != Kind::Moteur &&
-                e.kind != Kind::Del && e.kind != Kind::Materiau)
+                e.kind != Kind::Del && e.kind != Kind::Materiau && e.kind != Kind::Condensateur && e.kind != Kind::Bobine)
                 continue;
             if (std::fabs(e.p) < 1e-6) continue;
-            pRecue += std::fabs(e.p);
+            pRecue += e.p;                  // négative si un condensateur ou une bobine rend son énergie
             if (nb++ < 8)
                 ligne("%s : %s x %s = %s", e.nom.c_str(), fmtTension(std::fabs(e.u)).c_str(),
                       fmtIntensite(std::fabs(e.i)).c_str(), fmtPuissance(std::fabs(e.p)).c_str());
@@ -562,8 +774,9 @@ void panneauBibliotheque(App& app)
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Classe :");
     const struct { const char* libelle; int niveau; } niveaux[] = {
-        {"6e", 6}, {"5e", 5}, {"4e", 4}, {"3e", 3}, {"Toutes", 0}};
+        {"6e", 6}, {"5e", 5}, {"4e", 4}, {"3e", 3}, {"Lycée", 2}, {"Toutes", 0}};
     for (const auto& n : niveaux) {
+        if (n.niveau == 2 && !app.reglages.lycee) continue;      // Options > Mode Lycée
         ImGui::SameLine();
         const bool actif = (app.reglages.niveau == n.niveau);
         if (actif) ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(150, 185, 235, 255));
@@ -575,7 +788,8 @@ void panneauBibliotheque(App& app)
     static const Exemple* ouvert = nullptr;
     ImGui::BeginChild("montages");
     for (const Exemple& ex : exemples()) {
-        const std::string classe = std::to_string(app.reglages.niveau) + "e";
+        const std::string classe = app.reglages.niveau == 2 ? "Lycée" : std::to_string(app.reglages.niveau) + "e";
+        if (!app.reglages.lycee && std::string(ex.chapitre).rfind("Lycée", 0) == 0) continue;
         if (app.reglages.niveau != 0 && std::string(ex.chapitre).find(classe) == std::string::npos) continue;
         ImGui::PushID(ex.titre);
         // Toute la ligne ouvre le montage. Ctrl+Z ramène le précédent.
@@ -593,7 +807,10 @@ void panneauBibliotheque(App& app)
             app.note(std::string("Montage ouvert : ") + ex.titre + " (" + ex.chapitre + ").");
             app.dipoleSuivi.clear();
             app.panneauDemande = ex.panneau ? ex.panneau : "";
-            if (ex.panneau && app.reglages.modeSimple)
+            app.montageOuvert();
+            app.reglerAxes(ex.axes ? ex.axes : "");
+            app.vitesseTemps = ex.vitesse;
+            if (ex.panneau && app.reglages.modeSimple && std::string(ex.panneau) != "Courbe" && !app.reglages.lycee)
                 app.note("Ce montage demande le mode complet : il vient de s'ouvrir. Pour en sortir, Options > Mode simple.");
             if (ex.attendu && ex.attendu[0]) app.note(std::string("Attendu : ") + ex.attendu);
             app.recalculer();
@@ -609,6 +826,7 @@ void panneauBibliotheque(App& app)
         if (ouvert == &ex && ex.attendu && ex.attendu[0]) {
             ImGui::PushTextWrapPos(0.0f);
             ImGui::TextDisabled("%s", ex.attendu);
+            if (ex.consigne) ImGui::TextUnformatted(ex.consigne);
             ImGui::PopTextWrapPos();
         }
         ImGui::PopID();

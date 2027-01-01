@@ -1,6 +1,6 @@
 # TODO — CrocElec
 
-État au 31/12/2026, établi en comparant le [cahier des charges](docs/CAHIER-DES-CHARGES.md)
+État au 01/01/2027, établi en comparant le [cahier des charges](docs/CAHIER-DES-CHARGES.md)
 (« § » ci-dessous) au code. Les priorités vont de haut en bas.
 
 **[prof]** : demande une décision, un document ou un essai du professeur.
@@ -48,11 +48,11 @@ Essayé le 31/12/2026 sur une Galaxy Tab A 10.1 (SM-T580, Android 8.1, Chrome 13
 - [ ] Demander confirmation avant de perdre un montage non enregistré (bureau).
 
 ### Composants (§ 6.2)
-- [ ] Résistance : **code couleurs** affiché et modifiable.
-- [ ] Résistance variable (potentiomètre) et diode.
-- [ ] Buzzer ; force contre-électromotrice du moteur.
+- [x] Résistance : **code couleurs** affiché et modifiable.
+- [x] Potentiomètre, diode, buzzer, photorésistance et thermistance (en mode Lycée seulement).
+- [ ] **[prof]** Lesquels montrer aussi au collège ? (§ 6.2 les y prévoit)
+- [ ] Son du buzzer ; force contre-électromotrice du moteur.
 - [ ] Couleur de la DEL ; fil résistant (exercice du fil de 100 m).
-- [ ] Bonus : photorésistance et thermistance.
 
 ### Mesures et lois
 - [ ] Panneau Lois : additivité des tensions dans un circuit mixte, et branches
@@ -76,7 +76,7 @@ Essayé le 31/12/2026 sur une Galaxy Tab A 10.1 (SM-T580, Android 8.1, Chrome 13
 
 ## 4. Pédagogie (V4)
 
-- [ ] **Export PNG et SVG du schéma**, pour les cours et les évaluations.
+- [x] **Export PNG et SVG du schéma**, pour les cours et les évaluations.
 - [ ] **Mode élève réel** : bulles, Mesures et Lois masquables et verrouillées par le
       professeur. Aujourd'hui l'élève peut tout rouvrir par les menus.
 - [ ] Valeurs affichées : tout / sélection / aucune (aujourd'hui : tout ou rien).
@@ -108,10 +108,17 @@ Essayé le 31/12/2026 sur une Galaxy Tab A 10.1 (SM-T580, Android 8.1, Chrome 13
 
 1. Un essai en classe, avec des élèves.
 2. Ce que cet essai aura montré.
-3. L'export PNG/SVG et le code couleurs.
-4. La double vue, puis les activités guidées : les deux plus gros morceaux.
+3. La double vue, puis les activités guidées : les deux plus gros morceaux.
+
+## Mode Lycée
+
+- [x] TP Pierron « dipôle RC », RLC, filtre RC.
+- [x] TP d'électricité de l'option MPI (n° 1, 4 à 9, 11 à 16).
+- [ ] **[prof]** Relire les consignes de ces TP, réécrites pour CrocElec.
+- [ ] Retenir le mode Lycée d'une séance à l'autre.
+- [ ] Inverseur double (bipolaire) en un seul composant ; aujourd'hui, deux inverseurs couplés.
 
 ## Hors périmètre
 
-Alternatif et oscilloscope, condensateurs, bobines, transistors, logique ; comptes,
-cloud, notes vers l'ENT. (§ 12)
+Triphasé, analyse fréquentielle, mécanique (engrenages) ; comptes, cloud, notes vers
+l'ENT. (§ 12)

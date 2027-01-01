@@ -4,11 +4,13 @@
 // le § 11 du cahier des charges. Si l'un d'eux tombe, une valeur affichée à
 // l'élève est devenue fausse : c'est le seul test qui compte vraiment.
 #include "Circuit.h"
+#include "Couleurs.h"
 #include "Exemples.h"
 #include "Format.h"
 #include "Serialize.h"
 #include "Solver.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -78,6 +80,15 @@ void construire(const char* titre, Circuit& c)
 } // namespace
 
 static Elem ouvert(Elem e) { e.ferme = false; return e; }
+
+// Pile 6 V, lampe et eau du robinet en série, sans transistor.
+static void pileSimple(Circuit& c)
+{
+    c.ajouter(faire(Kind::Pile, {0, 2}, {0, 0}, 6.0));
+    c.ajouter(faire(Kind::Lampe, {0, 0}, {4, 0}, 6.0, 0.6));
+    c.ajouter(faire(Kind::Resistance, {4, 0}, {4, 2}, 5000.0));
+    c.ajouter(faire(Kind::Fil, {4, 2}, {0, 2}));
+}
 
 int main()
 {
@@ -693,6 +704,7 @@ int main()
             Circuit c;
             ex.construire(c);
             reproches += !resoudre(c).branchement.empty();
+            if (electronique(c)) continue;      // trois bornes : le panneau Lois n'y cherche pas de série
             for (const Elem& x : c.elems) for (const Elem& y : c.elems) {
                 if (x.circuit < 0 || x.circuit != y.circuit) continue;
                 bool serie = true;
@@ -770,6 +782,456 @@ int main()
         double lu = 0;
         verifieVrai("Virgule ecrite et relue", fmtCourt(4.5, 2) == "4,5" && fmtCourt(6.0, 2) == "6" &&
                                                lireNombre("0,25", lu) && lu == 0.25 && !lireNombre("abc", lu), true);
+    }
+
+    // ── Mode Lycée : circuit RC ──────────────────────────────────────────
+    {
+        std::printf("\nCondensateur et circuit RC\n");
+        auto indice = [](const Circuit& c, const char* nom) {
+            for (int k = 0; k < (int)c.elems.size(); ++k) if (c.elems[k].nom == nom) return k;
+            return -1;
+        };
+        auto laisser = [](Circuit& c, double duree, double pas) {
+            const int n = (int)std::lround(duree / pas);
+            for (int k = 0; k < n; ++k) avancer(c, duree / n);
+        };
+        auto charge = [&](const Circuit& c) { const Elem& e = c.elems[indice(c, "C1")]; return e.valeur * e.uC * 1e6; };
+        const double e1 = std::exp(-1.0);
+
+        Circuit tp;
+        construire("Circuit RC", tp);
+        resoudre(tp);
+        laisser(tp, 5.0, 0.02);
+        verifie("K1 ouvert : le condensateur reste decharge", charge(tp), 0.0, 1e-3, "uC");
+        tp.elems[indice(tp, "K1")].ferme = true;
+        resoudre(tp);
+        verifie("A la fermeture : I = U / R", tp.elems[indice(tp, "R1")].i * 1e6, 10.0, 0.001, "uA");
+        // Le résultat ne doit pas dépendre de la cadence d'affichage.
+        for (double pas : {0.008, 0.033, 0.5}) {
+            Circuit c = tp;
+            laisser(c, 4.0, pas);
+            verifie("Charge a t = RC = 4 s (63 %)", charge(c), 40.0 * (1 - e1), 0.02, "uC");
+        }
+        laisser(tp, 40.0, 0.02);
+        verifie("Charge maximale : q = C x U", charge(tp), 40.0, 0.01, "uC");
+        {
+            Circuit c = tp;                                    // étape 4 : K1 ouvert, 0 V, K1 refermé
+            c.elems[indice(c, "K1")].ferme = false;
+            resoudre(c);
+            laisser(c, 30.0, 0.5);
+            verifie("K1 ouvert : il garde sa charge", charge(c), 40.0, 0.01, "uC");
+            c.elems[indice(c, "G1")].valeur = 0.0;
+            c.elems[indice(c, "K1")].ferme = true;
+            resoudre(c);
+            verifie("Decharge : le courant change de sens", c.elems[indice(c, "R1")].i * 1e6, -10.0, 0.001, "uA");
+            laisser(c, 4.0, 0.016);
+            verifie("Decharge a t = RC = 4 s (37 %)", charge(c), 40.0 * e1, 0.02, "uC");
+        }
+        {
+            Circuit c = tp;                                    // K2 : décharge immédiate
+            c.elems[indice(c, "K2")].ferme = true;
+            resoudre(c);
+            const Diagnostic d = avancer(c, 0.016);
+            verifie("K2 ferme : decharge d'un coup", charge(c), 0.0, 0.01, "uC");
+            verifieVrai("K2 ferme : pas d'alerte de court-circuit", d.courtCircuit || !d.messages.empty(), false);
+        }
+        {
+            Circuit c;
+            construire("Circuit RC", c);
+            c.elems[indice(c, "K1")].ferme = true;
+            c.elems[indice(c, "C1")].valeur = 10e-6;
+            resoudre(c);
+            laisser(c, 100.0, 0.05);
+            verifie("C = 10 uF : charge maximale", charge(c), 100.0, 0.02, "uC");
+            c.elems[indice(c, "C1")].valeur = 4e-6;
+            c.elems[indice(c, "C1")].uC = 0;
+            c.elems[indice(c, "R1")].valeur = 5e6;
+            resoudre(c);
+            laisser(c, 20.0, 0.033);
+            verifie("R = 5 Mohm : 63 % a t = 20 s", charge(c), 40.0 * (1 - e1), 0.02, "uC");
+        }
+        {
+            Circuit c;
+            construire("Circuit RC", c);
+            c.elems[indice(c, "K1")].ferme = true;
+            c.ajouter(faire(Kind::Voltmetre, {11, 0}, {11, 4}));
+            verifieVrai("Voltmetre sur le condensateur : rien a redire", resoudre(c).branchement.empty(), true);
+            laisser(c, 60.0, 0.05);
+            verifie("Voltmetre 10 Mohm : la tension plafonne", c.elems[indice(c, "V1")].u, 100.0 / 11.0, 0.005, "V");
+        }
+        {
+            // Sans résistance : ni valeur folle, ni alerte, ni fusible fondu.
+            Circuit c = boucle(9.0, Kind::Condensateur, 1e-3);
+            Diagnostic d = resoudre(c);
+            verifieVrai("Condensateur seul sur une pile : pas d'alerte", d.courtCircuit || !d.messages.empty(), false);
+            d = avancer(c, 0.016);
+            verifie("Condensateur seul sur une pile : U = E", premier(c, Kind::Condensateur)->uC, 9.0, 0.001, "V");
+            verifieVrai("... et toujours pas d'alerte", d.courtCircuit || !d.messages.empty(), false);
+        }
+        {
+            // Les deux bornes reliées par un fil, et un condensateur laissé en l'air.
+            Circuit c;
+            c.ajouter(faire(Kind::Condensateur, {0, 0}, {4, 0}, 1e-2));
+            c.elems[0].uC = 9.0;
+            verifieVrai("Condensateur en l'air : resolu", resoudre(c).singulier, false);
+            avancer(c, 1.0);
+            verifie("Condensateur en l'air : il garde sa charge", c.elems[0].uC, 9.0, 1e-6, "V");
+            c.ajouter(faire(Kind::Fil, {0, 0}, {4, 0}));
+            resoudre(c);
+            avancer(c, 0.016);
+            verifie("Bornes reliees par un fil : decharge", c.elems[0].uC, 0.0, 1e-9, "V");
+        }
+        {
+            // Une protection ne cède pas au pic, mais bien à un courant qui dure.
+            Circuit c;
+            c.ajouter(faire(Kind::Pile, {0, 4}, {0, 0}, 9.0));
+            c.ajouter(faire(Kind::Fusible, {0, 0}, {4, 0}, 0.1));
+            c.ajouter(faire(Kind::Resistance, {4, 0}, {8, 0}, 10.0));
+            c.ajouter(faire(Kind::Condensateur, {8, 0}, {8, 4}, 1e-2));
+            c.ajouter(faire(Kind::Fil, {8, 4}, {0, 4}));
+            resoudre(c);
+            verifieVrai("Fusible et condensateur : intact a l'instant meme", c.elems[1].grillee, false);
+            avancer(c, 0.016);
+            verifieVrai("Fusible et condensateur : il fond si le courant dure", c.elems[1].grillee, true);
+        }
+        {
+            Circuit relu;
+            std::string erreur;
+            verifieVrai("Condensateur enregistre et relu", depuisTexte(relu, versTexte(tp), erreur) &&
+                        relu.elems[indice(relu, "C1")].valeur == 4e-6 && relu.elems[indice(relu, "C1")].uC == 0.0, true);
+        }
+        verifieVrai("Ecriture : 4,00 uF, 1000 uF, 40,0 uC",
+                    fmtCapacite(4e-6) == "4,00 \xC2\xB5" "F" && fmtCapacite(1e-3) == "1000 \xC2\xB5" "F" &&
+                    fmtCharge(4e-5) == "40,0 \xC2\xB5" "C", true);
+    }
+
+    // ── Mode Lycée : bobine et GBF ───────────────────────────────────────
+    {
+        std::printf("\nBobine et GBF\n");
+        const double pi = 3.14159265358979;
+        Circuit c;
+        c.ajouter(faire(Kind::Pile, {0, 4}, {0, 0}, 10.0));
+        c.ajouter(faire(Kind::Resistance, {0, 0}, {4, 0}, 90.0));
+        c.ajouter(faire(Kind::Bobine, {4, 0}, {4, 4}, 1.0, 10.0));
+        c.ajouter(faire(Kind::Fil, {4, 4}, {0, 4}));
+        resoudre(c);
+        verifie("RL : aucun courant a l'instant de la fermeture", c.elems[1].i, 0.0, 2e-4, "A");
+        for (int k = 0; k < 10; ++k) avancer(c, 0.001);              // L / (R + r) = 10 ms
+        verifie("RL : 63 % du courant a t = L / R", c.elems[1].i, 0.1 * (1 - std::exp(-1.0)), 2e-4, "A");
+        for (int k = 0; k < 100; ++k) avancer(c, 0.016);
+        verifie("RL : courant permanent U / (R + r)", c.elems[1].i, 0.1, 1e-4, "A");
+
+        // Décharge oscillante : comparée à la solution exacte du cours.
+        Circuit o;
+        o.ajouter(faire(Kind::Condensateur, {0, 0}, {0, 4}, 1e-3));
+        o.ajouter(faire(Kind::Bobine, {4, 0}, {4, 4}, 1.0, 5.0));
+        o.ajouter(faire(Kind::Fil, {0, 0}, {4, 0}));
+        o.ajouter(faire(Kind::Fil, {0, 4}, {4, 4}));
+        o.elems[0].uC = 10.0;
+        resoudre(o);
+        const double a = 2.5, w = std::sqrt(1000.0 - a * a), periode = 2 * pi / w;
+        for (int k = 0; k < 40; ++k) avancer(o, periode / 20.0);
+        verifie("RLC : tension apres deux oscillations", o.elems[0].uC, 10.0 * std::exp(-a * 2 * periode), 0.06, "V");
+
+        Circuit f;
+        construire("Filtre RC", f);
+        resoudre(f);
+        double haut = 0;
+        for (int k = 0; k < 300; ++k) {                              // 1 Hz, RC = 0,1 s
+            avancer(f, 0.01);
+            if (k >= 200) haut = std::max(haut, std::fabs(premier(f, Kind::Condensateur)->u));
+        }
+        verifie("Filtre RC a 1 Hz : amplitude", haut, 5.0 / std::sqrt(1 + 0.04 * pi * pi), 0.02, "V");
+        Elem g = faire(Kind::Gbf, {}, {}, 5.0, 1.0);
+        g.phase = 0.25;
+        g.calibre = 1; verifie("GBF sinus : sommet au quart de periode", femGbf(g), 5.0, 1e-9, "V");
+        g.calibre = 3; verifie("GBF triangle : sommet au quart de periode", femGbf(g), 5.0, 1e-9, "V");
+        g.calibre = 2; verifie("GBF carre : seconde moitie negative", femGbf(g, 0.5), -5.0, 1e-9, "V");
+    }
+
+    // ── Code couleurs des résistances (4e ch.9) ──────────────────────────
+    {
+        std::printf("\nCode couleurs\n");
+        auto lit = [](double r) {
+            const Anneaux a = anneauxDe(r);
+            std::string s;
+            for (int k = 0; k < a.nb; ++k) s += std::string(nomCouleur(a.chiffre[k])) + " ";
+            return s + nomCouleur(a.multiplicateur) + (a.exact ? "" : " ?");
+        };
+        verifieVrai("270 ohm : rouge, violet, marron", lit(270) == "rouge violet marron", true);
+        verifieVrai("1 kohm : marron, noir, rouge", lit(1000) == "marron noir rouge", true);
+        verifieVrai("4,7 ohm : jaune, violet, or", lit(4.7) == "jaune violet or", true);
+        verifieVrai("5 Mohm : vert, noir, vert", lit(5e6) == "vert noir vert", true);
+        verifieVrai("115 ohm : cinq anneaux", lit(115) == "marron marron vert noir", true);
+        verifieVrai("1234 ohm : valeur approchee", lit(1234) == "marron rouge orange marron ?", true);
+        int faux = 0;
+        for (double m = 0.1; m < 2e6; m *= 10)
+            for (int n = 10; n < 100; ++n) {
+                const Anneaux a = anneauxDe(n * m);
+                if (!a.exact || a.nb != 2 || std::fabs(valeurDe(a) - n * m) > 1e-9 * n * m) ++faux;
+            }
+        verifie("Toutes les valeurs a deux chiffres relues", faux, 0, 0.1, "");
+    }
+
+    // ── TP de MPI (électronique, mode Lycée) ─────────────────────────────
+    {
+        auto de = [](Circuit& c, const std::string& nom) -> Elem& {
+            for (Elem& e : c.elems) if (e.nom == nom) return e;
+            std::printf(" ECHEC composant introuvable : %s\n", nom.c_str());
+            ++echecs;
+            return c.elems[0];
+        };
+        auto ouvre = [&](const char* titre) { Circuit c; construire(titre, c); resoudre(c); return c; };
+
+        // Tout montage livré est entièrement relié, sans avertissement ni court-circuit.
+        for (const Exemple& ex : exemplesMpi()) {
+            Circuit c;
+            ex.construire(c);
+            const Diagnostic d = resoudre(c);
+            verifie(std::string(ex.titre) + " : bornes libres", (double)extremitesLibres(c).size(), 0, 0.1);
+            verifieVrai(std::string(ex.titre) + " : aucun avertissement", d.messages.empty() && !d.instable, true);
+            if (!d.messages.empty()) std::printf("        %s\n", d.messages[0].c_str());
+            Circuit relu;
+            std::string err;
+            verifieVrai(std::string(ex.titre) + " : relu a l'identique", depuisTexte(relu, versTexte(c), err) && versTexte(relu) == versTexte(c), true);
+        }
+        {
+            Circuit c = ouvre("MPI 1 : trois");
+            verifie("MPI 1 : I en serie (mA)", 1e3 * std::fabs(de(c, "A1").i), 16.349, 0.01);
+            verifie("MPI 1 : UAB", de(c, "V1").u, 0.768, 0.001);
+            c = ouvre("MPI 1 : résistance et lampe");
+            verifie("MPI 1 : I1 en derivation (mA)", 1e3 * std::fabs(de(c, "A1").i), 160, 0.5);
+            c = ouvre("MPI 4");
+            verifie("MPI 4 : I1 (mA)", 1e3 * std::fabs(de(c, "R1").i), 51.8, 0.05);
+            verifie("MPI 4 : I3 (mA)", 1e3 * std::fabs(de(c, "R3").i), 16.2, 0.05);
+            verifie("MPI 4 : potentiel de B", c.net.potentiel[de(c, "B").na], 3.563, 0.002);
+        }
+        {
+            Circuit c = ouvre("MPI 5 : montage");
+            for (double x : {0.0, 0.25, 1.0}) {
+                de(c, "P1").valeur2 = x;
+                resoudre(c);
+                verifie("MPI 5 : curseur du potentiometre", de(c, "V1").u, 6 * x, 0.001, "V");
+            }
+            c = ouvre("MPI 5 : caractéristique");
+            verifie("MPI 5 : U / I", de(c, "R1").u / de(c, "R1").i, 470, 0.1);
+            c = ouvre("MPI 5 et 7");
+            de(c, "P1").valeur2 = 0.2;
+            resoudre(c);
+            verifie("MPI 5 : DEL bloquee sous le seuil (mA)", 1e3 * de(c, "D1").i, 0, 1e-3);
+            de(c, "P1").valeur2 = 0.9;
+            resoudre(c);
+            const double u20 = de(c, "D1").u, i20 = de(c, "D1").i;
+            verifieVrai("MPI 5 : DEL passante au-dessus", i20 > 5e-3, true);
+            de(c, "D1").calibre = 70;
+            resoudre(c);
+            verifie("MPI 7 : -2 mV par degre", 1e3 * (de(c, "D1").u - u20), -100, 2, "mV");
+        }
+        {
+            Circuit c = ouvre("MPI 6");
+            de(c, "CTN1").valeur2 = 25;
+            resoudre(c);
+            verifie("MPI 6 : CTN a 25 degres, a l'ohmmetre", de(c, "MM1").lecture, 1000, 1);
+            de(c, "CTN1").valeur2 = 0;
+            resoudre(c);
+            verifie("MPI 6 : CTN a 0 degre", de(c, "MM1").lecture, 3360, 20);
+        }
+        {
+            Circuit c = ouvre("MPI 11 : convertisseur");
+            for (int n = 0; n < 8; ++n) {
+                for (int b = 0; b < 3; ++b) de(c, "E" + std::to_string(b)).ferme = (n >> b) & 1;
+                resoudre(c);
+                verifie("MPI 11 : CNA 3 bits, N = " + std::to_string(n), de(c, "V1").u, 5.0 * n / 8, 0.002, "V");
+            }
+            c = ouvre("MPI 11 : CNA 4 bits");
+            for (int b = 0; b < 4; ++b) de(c, "E" + std::to_string(b)).ferme = true;
+            resoudre(c);
+            verifie("MPI 11 : 1111, R' = 1 kohm", de(c, "V1").u, -1.875, 0.002, "V");
+            de(c, "R'").valeur = 8000;
+            resoudre(c);
+            verifie("MPI 11 : 1111, R' = 8 kohm", de(c, "V1").u, -15, 0.01, "V");
+            de(c, "R'").valeur = 20000;
+            resoudre(c);
+            verifie("MPI 11 : sature", de(c, "V1").u, -15, 0.03, "V");
+        }
+        {
+            Circuit c = ouvre("MPI 12 : amplificateur inverseur");
+            for (double ue : {-3.0, -1.2, 0.0, 0.5, 1.5, 2.0}) {
+                de(c, "G1").valeur = ue;
+                resoudre(c);
+                verifie("MPI 12 : inverseur, Ue = " + std::to_string(ue), de(c, "V2").u, std::clamp(-10 * ue, -15.0, 15.0), 0.03, "V");
+            }
+            c = ouvre("MPI 12 : amplificateur non");
+            for (double ue : {-10.0, -4.0, 2.0, 6.0, 12.0}) {
+                de(c, "G1").valeur = ue;
+                resoudre(c);
+                verifie("MPI 12 : non inverseur, Ue = " + std::to_string(ue), de(c, "V2").u, std::clamp(2 * ue, -15.0, 15.0), 0.03, "V");
+            }
+            c = ouvre("MPI 12 : montage suiveur");
+            verifie("MPI 12 : charge directe", de(c, "V1").u, 0.5, 0.001, "V");
+            de(c, "K1").ferme = true;
+            resoudre(c);
+            verifie("MPI 12 : derriere le suiveur", de(c, "V1").u, 3.0, 0.005, "V");
+            c = ouvre("MPI 12 : amplificateur inverseur et GBF");
+            double haut = 0;
+            for (int k = 0; k < 100; ++k) { avancer(c, 5e-5); haut = std::max(haut, std::fabs(de(c, "V2").u)); }
+            verifie("MPI 12 : triangle amplifie", haut, 10, 0.1, "V");
+        }
+        {
+            Circuit c = ouvre("MPI 13 : comparateur");
+            verifieVrai("MPI 13 : Ue < Uref, DEL allumee", de(c, "D1").allume, false);
+            de(c, "Ue").valeur = 7;
+            resoudre(c);
+            verifieVrai("MPI 13 : Ue > Uref, DEL allumee", de(c, "D1").allume, true);
+            verifie("MPI 13 : sortie haute", de(c, "V1").u, 15, 0.05, "V");
+
+            Circuit can = ouvre("MPI 13 : convertisseur"), dec = ouvre("MPI 14 : circuit logique");
+            for (int n = 0; n < 5; ++n) {
+                de(can, "U").valeur = 2.0 * n;
+                resoudre(can);
+                const char* abcd[] = {"D", "C", "B", "A"};
+                for (int b = 0; b < 4; ++b) de(dec, abcd[b]).ferme = b < n;
+                resoudre(dec);
+                for (Circuit* x : {&can, &dec})
+                    verifie("MPI 13 et 14 : conversion de " + std::to_string(2 * n) + " V",
+                            de(*x, "E2").allume * 4 + de(*x, "E1").allume * 2 + de(*x, "E0").allume, n, 0.1);
+            }
+        }
+        {
+            const int tables[5] = {0b1000, 0b0111, 0b1110, 0b0001, 0b0110};
+            Circuit c = ouvre("MPI 14 : table"), x = ouvre("MPI 14 : quatre");
+            for (int n = 0; n < 4; ++n) {
+                for (Circuit* m : {&c, &x}) { de(*m, "E1").ferme = n & 1; de(*m, "E2").ferme = n & 2; }
+                for (int f = 0; f < 5; ++f) {
+                    de(c, "U1").valeur = f;
+                    resoudre(c);
+                    verifieVrai(std::string("MPI 14 : ") + nomPorte(f) + " " + std::to_string(n), de(c, "S").allume, (tables[f] >> n) & 1);
+                }
+                resoudre(x);
+                verifieVrai("MPI 14 : quatre NON-ET font un OU exclusif", de(x, "S").allume, n == 1 || n == 2);
+            }
+        }
+        {
+            Circuit c = ouvre("MPI 14 : alarme anti");
+            auto sonne = [&](bool k1, bool k2) { de(c, "K1").ferme = k1; de(c, "K2").ferme = k2; resoudre(c); return de(c, "BZ1").allume; };
+            verifieVrai("MPI 14 : alarme eteinte a l'ouverture", sonne(true, true), false);
+            verifieVrai("MPI 14 : K1 appuye", sonne(false, true), true);
+            verifieVrai("MPI 14 : K1 relache, elle memorise", sonne(true, true), true);
+            verifieVrai("MPI 14 : K2 l'arrete", sonne(true, false), false);
+            verifieVrai("MPI 14 : K2 relache", sonne(true, true), false);
+
+            c = ouvre("MPI 14 : alarme à photo");
+            auto eclaire = [&](double lumiere, bool haut) { de(c, "LDR1").valeur2 = lumiere; de(c, "K1").ferme = haut; resoudre(c); return de(c, "BZ1").allume; };
+            verifieVrai("MPI 14 : LDR, alarme eteinte", eclaire(100, true), false);
+            verifie("MPI 14 : potentiel de A", c.net.potentiel[de(c, "A").na], 5.0 * 1000 / 1400, 0.01, "V");
+            verifieVrai("MPI 14 : LDR masquee", eclaire(0, true), true);
+            verifieVrai("MPI 14 : LDR rallumee, elle sonne encore", eclaire(100, true), true);
+            verifieVrai("MPI 14 : inverseur en bas", eclaire(100, false), false);
+            verifieVrai("MPI 14 : inverseur en haut", eclaire(100, true), false);
+
+            c = ouvre("MPI 14 : péage");
+            for (int n = 0; n < 4; ++n) {
+                de(c, "P").ferme = n & 1;
+                de(c, "Cellule").valeur2 = (n & 2) ? 100 : 0;
+                resoudre(c);
+                verifieVrai("MPI 14 : peage, vert", de(c, "Vert").allume, n & 1);
+                verifieVrai("MPI 14 : peage, rouge", de(c, "Rouge").allume, !(n & 1));
+                verifieVrai("MPI 14 : peage, alarme", de(c, "Alarme").allume, n == 0);
+            }
+        }
+        {
+            Circuit c = ouvre("Deux piles en série");
+            verifie("Piles en serie : les tensions s'ajoutent", std::fabs(de(c, "L1").u), 9, 0.01, "V");
+            c = ouvre("Deux piles en dérivation");
+            verifie("Piles en derivation : I moitie", std::fabs(de(c, "G1").i / de(c, "L1").i), 0.5, 0.01);
+            c = ouvre("Va-et-vient");
+            const int k1 = (int)(&de(c, "K1") - c.elems.data()), k2 = (int)(&de(c, "K2") - c.elems.data());
+            bool etat = de(c, "L1").allume, alterne = true;
+            for (int k : {k1, k2, k2, k1, k2}) {
+                basculer(c, k);
+                resoudre(c);
+                alterne = alterne && de(c, "L1").allume != etat;
+                etat = !etat;
+            }
+            verifieVrai("Va-et-vient : chaque commande change la lampe", alterne, true);
+            c = ouvre("Inverser le sens");
+            const double v = vitesseMoteur(de(c, "M1"), false);
+            basculer(c, (int)(&de(c, "K2") - c.elems.data()));
+            resoudre(c);
+            verifieVrai("Inverseurs couples : le moteur change de sens", v != 0 && std::fabs(vitesseMoteur(de(c, "M1"), false) + v) < 1e-6, true);
+        }
+        for (int bits = 1; bits <= 4; ++bits) {
+            const char* titres[] = {"MPI 15 : demi", "MPI 15 : additionneur 2", "MPI 15 : additionneur 3", "MPI 15 : additionneur 4"};
+            Circuit c = ouvre(titres[bits - 1]);
+            int faux = 0, lent = 0;
+            for (int a = 0; a < 1 << bits; ++a)
+                for (int b = 0; b < 1 << bits; ++b) {
+                    for (int k = 0; k < bits; ++k) {
+                        const std::string n = bits == 1 ? "" : std::to_string(k + 1);
+                        de(c, "a" + n).ferme = (a >> k) & 1;
+                        de(c, "b" + n).ferme = (b >> k) & 1;
+                    }
+                    lent = std::max(lent, resoudre(c).iterations);
+                    int r = de(c, "r").allume << bits;
+                    for (int k = 0; k < bits; ++k) r += de(c, bits == 1 ? "Somme" : "S" + std::to_string(k + 1)).allume << k;
+                    faux += (r != a + b);
+                }
+            verifie("MPI 15 : toutes les additions sur " + std::to_string(bits) + " bit(s)", faux, 0, 0.1);
+            verifieVrai("MPI 15 : vite stabilise", lent <= 6, true);
+        }
+        {
+            Circuit c = ouvre("MPI 16 : le transistor");
+            verifieVrai("MPI 16 : K1 ouvert", de(c, "L1").allume, false);
+            de(c, "K1").ferme = true;
+            resoudre(c);
+            verifieVrai("MPI 16 : K1 ferme", de(c, "L1").allume, true);
+            verifie("MPI 16 : courant de base (mA)", 1e3 * de(c, "T1").ic, 1.1, 0.05);
+            de(c, "R1").valeur = 1;
+            resoudre(c);
+            verifieVrai("MPI 16 : sans resistance, la base grille", de(c, "T1").grillee, true);
+            c = ouvre("MPI 16 : éclairage");
+            verifieVrai("MPI 16 : dans l'ombre", de(c, "L1").allume, false);
+            de(c, "LDR1").valeur2 = 100;
+            resoudre(c);
+            verifieVrai("MPI 16 : en pleine lumiere", de(c, "L1").allume, true);
+            c = ouvre("MPI 16 : gain");
+            verifie("MPI 16 : gain", de(c, "T1").i / de(c, "T1").ic, 100, 0.01);
+            de(c, "Ub").valeur = 15;
+            resoudre(c);
+            verifie("MPI 16 : IC plafonne (mA)", 1e3 * de(c, "T1").i, 92, 1);
+            c = ouvre("MPI 16 : détecteur");
+            verifieVrai("MPI 16 : eau", de(c, "L1").allume, true);
+            Circuit direct;
+            pileSimple(direct);
+            resoudre(direct);
+            verifieVrai("MPI 16 : eau sans transistor", premier(direct, Kind::Lampe)->allume, false);
+            c = ouvre("MPI 16 : montage Darlington");
+            verifieVrai("MPI 16 : Darlington", de(c, "L1").allume, true);
+            c = ouvre("MPI 16 : le transistor");
+            de(c, "K1").ferme = true;
+            de(c, "R1").valeur = 1e5;
+            resoudre(c);
+            verifieVrai("MPI 16 : un seul transistor a 100 kohm, lampe faible", eclatLampe(de(c, "L1")) < 0.2, true);
+        }
+        {
+            // Quatre quarts de tour, un déplacement : le composant à trois bornes reste branché.
+            Circuit c = ouvre("MPI 12 : amplificateur inverseur");
+            int k = 0;
+            while (c.elems[k].kind != Kind::Aop) ++k;
+            Elem e = c.elems[k];
+            for (int t = 0; t < 4; ++t) tourner(e);
+            verifieVrai("AOP : quatre quarts de tour", e.a == c.elems[k].a && e.b == c.elems[k].b && troisiemeBorne(e) == troisiemeBorne(c.elems[k]), true);
+            deplacer(c, k, 1, 0);
+            resoudre(c);
+            verifie("AOP deplace : toujours branche", de(c, "V2").u, -10, 0.01, "V");
+            // Trois NON en boucle : pas d'état stable, et on le dit.
+            Circuit o;
+            o.ajouter(faire(Kind::Non, {0, 0}, {4, 0}));
+            o.ajouter(faire(Kind::Fil, {4, 0}, {4, 4}));
+            o.ajouter(faire(Kind::Fil, {4, 4}, {0, 4}));
+            o.ajouter(faire(Kind::Fil, {0, 4}, {0, 0}));
+            verifieVrai("Porte NON rebouclee : instable", resoudre(o).instable, true);
+        }
     }
 
     std::printf("\n%d verifications, %d echec(s)\n", total, echecs);

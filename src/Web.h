@@ -10,6 +10,8 @@ namespace croc::web {
 
 void telecharger(const std::string& nom, const std::string& contenu, const char* typeMime);
 
+void telechargerOctets(const std::string& nom, const std::string& octets, const char* typeMime);   // image
+
 // Ouvre le sélecteur de fichiers. À appeler juste après un clic ou une touche,
 // sinon le navigateur le refuse.
 void demanderFichier();

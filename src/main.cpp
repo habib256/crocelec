@@ -105,14 +105,14 @@ bool enHauteur()
     return t.x < t.y;
 }
 
-void construireDisposition(ImGuiID dockspace, bool simple)
+void construireDisposition(ImGuiID dockspace, bool simple, bool lycee)
 {
     ImGui::DockBuilderRemoveNode(dockspace);
     ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dockspace, ImGui::GetMainViewport()->WorkSize);
 
     ImGuiID centre = dockspace;
-    const ImGuiID bas = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, simple ? 0.30f : 0.38f, nullptr, &centre);
+    const ImGuiID bas = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, lycee ? 0.45f : simple ? 0.30f : 0.38f, nullptr, &centre);
     ImGuiID basDroite = bas, basGauche = bas;
     if (!enHauteur()) basGauche = ImGui::DockBuilderSplitNode(bas, ImGuiDir_Left, 0.5f, nullptr, &basDroite);
 
@@ -121,7 +121,7 @@ void construireDisposition(ImGuiID dockspace, bool simple)
         n->SetLocalFlags(n->LocalFlags | ImGuiDockNodeFlags_NoTabBar);
     for (const char* nom : {"Bibliothèque", "Propriétés", "Relevés", "Journal"})
         ImGui::DockBuilderDockWindow(nom, basGauche);
-    for (const char* nom : {"Lois", "Mesures", "Multimètre", "Graphique", "Énergie"})
+    for (const char* nom : {"Lois", "Mesures", "Multimètre", "Graphique", "Énergie", "Oscilloscope", "Tracé", "Courbe"})
         ImGui::DockBuilderDockWindow(nom, basDroite);
     ImGui::DockBuilderFinish(dockspace);
 }
@@ -132,6 +132,9 @@ struct Panneau {
     void (*dessine)(croc::App&);
     bool simple;       // existe aussi en mode simple
     bool visible;
+    bool lycee = false;   // seulement en mode Lycée
+
+    bool existe(const croc::Reglages& r) const { return (simple || !r.modeSimple) && (!lycee || r.lycee); }
 };
 
 Panneau panneaux[] = {
@@ -144,7 +147,26 @@ Panneau panneaux[] = {
     {"Graphique",    croc::panneauGraphique,    false, true},
     {"Énergie",      croc::panneauEnergie,      false, true},
     {"Journal",      croc::panneauJournal,      false, true},
+    {"Courbe",       croc::panneauCourbe,       true,  true, true},
+    {"Oscilloscope", croc::panneauOscilloscope, true,  true, true},
+    {"Tracé",        croc::panneauTrace,        true,  true, true},
 };
+
+// Écrit le schéma en image, à partir d'un nom sans extension.
+void exporterImage(croc::App& app, const std::string& base, bool png)
+{
+    const std::string chemin = base + (png ? ".png" : ".svg");
+    const std::string contenu = png ? croc::schemaPng(app) : croc::schemaSvg(app);
+#ifdef __EMSCRIPTEN__
+    croc::web::telechargerOctets(chemin, contenu, png ? "image/png" : "image/svg+xml");
+    app.note("Schéma téléchargé : " + chemin);
+#else
+    FILE* f = std::fopen(chemin.c_str(), "wb");
+    bool ecrit = f && std::fwrite(contenu.data(), 1, contenu.size(), f) == contenu.size();
+    if (f) ecrit = std::fclose(f) == 0 && ecrit;
+    app.note(ecrit ? "Schéma exporté dans " + chemin : "Export impossible vers " + chemin);
+#endif
+}
 
 void contenuAide()
 {
@@ -159,6 +181,7 @@ void contenuAide()
         {"Déplacer",           "Glisse un composant : ses fils le suivent."},
         {"Mesurer",            "Laisse le pointeur sur un composant : une bulle verte donne U et I."},
         {"Réparer",            "Clique avec le crocodile un composant grillé : il le répare. Le coup suivant l'efface."},
+        {"Exporter",           "Fichier > Exporter une image : le schéma en PNG ou en SVG, pour un cours."},
         {"Tourner",            "Touche R. Clic droit ou appui long sur un composant : toutes les actions."},
         {"Se déplacer",        "Molette ou deux doigts pour zoomer, glisser dans le vide pour déplacer la vue."},
     };
@@ -254,7 +277,7 @@ int main(int, char**)
 #ifdef __EMSCRIPTEN__
     io.IniFilename = nullptr;        // pas de disque : disposition d'origine à chaque visite
 #else
-    io.IniFilename = "crocelec-v6.ini";  // la disposition survit à la fermeture
+    io.IniFilename = "crocelec-v8.ini";  // la disposition survit à la fermeture
                                      // (suffixe de version : une disposition enregistrée
                                      //  avant l'ajout d'un panneau le laisserait flotter)
 #endif
@@ -283,6 +306,7 @@ int main(int, char**)
     bool afficherAide = false;
     bool demandeOuvrir = false;
     bool demandeEnregistrer = false;
+    bool demandeExport = false;
     // Pas de sélecteur de fichiers natif : une seule zone de saisie, qui se
     // comporte pareil sur les trois plateformes. Le web a le sien (Web.h).
     static char chemin[512] = "montage.croc";
@@ -313,7 +337,7 @@ int main(int, char**)
             lAvant = l;
             hAvant = h;
             if (evenement) actifJusqua = t + 0.6;
-            const bool anime = !app.pause && (app.compteurEnMarche || app.moteurTourne ||
+            const bool anime = !app.pause && (app.compteurEnMarche || app.moteurTourne || app.transitoire ||
                                               (app.reglages.animerCourant && app.diag.boucleFermee));
             const double attente = (t < actifJusqua ? 0.0 : anime ? 0.030 : 0.5) - (t - derniere);
             if (attente > 0.0) {
@@ -337,12 +361,13 @@ int main(int, char**)
         if (!app.pause) app.tempsAnim += ImGui::GetIO().DeltaTime;
         app.avancerCompteur(ImGui::GetIO().DeltaTime);
         app.tournerMoteurs(ImGui::GetIO().DeltaTime);
+        app.avancerTemps(ImGui::GetIO().DeltaTime);
 
         const ImGuiID dockspace = ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
         if (!dispositionFaite) {
             if (!ImGui::DockBuilderGetNode(dockspace) ||
                 ImGui::DockBuilderGetNode(dockspace)->IsEmpty())
-                construireDisposition(dockspace, app.reglages.modeSimple);
+                construireDisposition(dockspace, app.reglages.modeSimple, app.reglages.lycee);
             dispositionFaite = true;
         }
 #ifdef __EMSCRIPTEN__
@@ -358,7 +383,7 @@ int main(int, char**)
         tailleVue = taille;
         if (debout != enHauteur() && stable >= 8) {
             debout = enHauteur();
-            construireDisposition(dockspace, app.reglages.modeSimple);
+            construireDisposition(dockspace, app.reglages.modeSimple, app.reglages.lycee);
             stable = 0;
             cadrer = true;
         }
@@ -372,10 +397,11 @@ int main(int, char**)
             for (Panneau& p : panneaux)
                 if (app.panneauDemande == p.nom || (app.panneauDemande == "Graphique" && p.dessine == croc::panneauReleves))
                     p.visible = true;
-            if (app.reglages.modeSimple) {
+            if (app.reglages.modeSimple && std::none_of(std::begin(panneaux), std::end(panneaux), [&](const Panneau& p) {
+                    return p.lycee && app.panneauDemande == p.nom; })) {
                 app.reglages.modeSimple = false;
                 appliquerEchelleDuMode(false);
-                construireDisposition(dockspace, false);
+                construireDisposition(dockspace, false, app.reglages.lycee);
                 app.ajusterVue = true;
             }
             // À gauche les relevés ou la consigne, à droite le panneau demandé :
@@ -403,6 +429,8 @@ int main(int, char**)
                     else sauver(app, app.fichierCourant);
                 }
                 if (ImGui::MenuItem("Enregistrer sous...")) demandeEnregistrer = true;
+                ImGui::Separator();
+                if (ImGui::MenuItem("Exporter une image...", nullptr, false, !app.circuit.elems.empty())) demandeExport = true;
 #ifndef __EMSCRIPTEN__
                 ImGui::Separator();
                 if (ImGui::MenuItem("Quitter")) glfwSetWindowShouldClose(fenetre, 1);
@@ -455,32 +483,40 @@ int main(int, char**)
                     r.modeSimple = true;
                     if (app.enMain == croc::Kind::Multimetre) app.lacher();
                     appliquerEchelleDuMode(true);
-                    construireDisposition(dockspace, true);
+                    construireDisposition(dockspace, true, r.lycee);
                 }
                 if (ImGui::MenuItem("Mode complet (professeur)", nullptr, !r.modeSimple) && r.modeSimple) {
                     r.modeSimple = false;
                     appliquerEchelleDuMode(false);
-                    construireDisposition(dockspace, false);
+                    construireDisposition(dockspace, false, app.reglages.lycee);
                 }
                 ImGui::Separator();
                 if (ImGui::BeginMenu("Niveau de la classe")) {
                     const struct { const char* libelle; int niveau; } niveaux[] = {
-                        {"6e", 6}, {"5e", 5}, {"4e", 4}, {"3e", 3}, {"Tous les composants", 0}};
+                        {"6e", 6}, {"5e", 5}, {"4e", 4}, {"3e", 3}, {"Lycée", 2}, {"Tous les composants", 0}};
                     for (const auto& n : niveaux)
-                        if (ImGui::MenuItem(n.libelle, nullptr, r.niveau == n.niveau)) r.niveau = n.niveau;
+                        if ((n.niveau != 2 || r.lycee) && ImGui::MenuItem(n.libelle, nullptr, r.niveau == n.niveau)) r.niveau = n.niveau;
                     ImGui::EndMenu();
+                }
+                if (ImGui::MenuItem("Mode Lycée (électronique, GBF, condensateur)", nullptr, r.lycee)) {
+                    r.lycee = !r.lycee;
+                    r.niveau = r.lycee ? 2 : 0;
+                    app.lacher();
+                    construireDisposition(dockspace, r.modeSimple, r.lycee);
+                    app.ajusterVue = true;
+                    if (r.lycee) app.note("Mode Lycée : ses montages sont dans la Bibliothèque, avec les panneaux Courbe, Oscilloscope et Tracé.");
                 }
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Fenêtre")) {
                 for (Panneau& p : panneaux)
-                    if (p.simple || !r.modeSimple) ImGui::MenuItem(p.nom, nullptr, &p.visible);
+                    if (p.existe(r)) ImGui::MenuItem(p.nom, nullptr, &p.visible);
                 ImGui::Separator();
                 if (ImGui::MenuItem("Plan de travail seul"))
                     for (Panneau& p : panneaux) p.visible = false;
                 if (ImGui::MenuItem("Disposition d'origine")) {
                     for (Panneau& p : panneaux) p.visible = p.dessine != croc::panneauProprietes;
-                    construireDisposition(dockspace, r.modeSimple);
+                    construireDisposition(dockspace, r.modeSimple, r.lycee);
                 }
                 ImGui::EndMenu();
             }
@@ -497,7 +533,7 @@ int main(int, char**)
         croc::barreEtat(app);
         croc::panneauSchema(app);
         for (Panneau& p : panneaux)
-            if (p.visible && (p.simple || !app.reglages.modeSimple)) p.dessine(app);
+            if (p.visible && p.existe(app.reglages)) p.dessine(app);
 
         // « CrocElec - [montage.croc] », comme la barre de titre de l'original.
         static std::string titre;
@@ -553,7 +589,7 @@ int main(int, char**)
                 if (ImGui::Button("Le reprendre")) {
                     std::string erreur;
                     app.memoriser();
-                    if (croc::depuisTexte(app.circuit, secours, erreur)) { app.ajusterVue = true; app.recalculer(); }
+                    if (croc::depuisTexte(app.circuit, secours, erreur)) { app.ajusterVue = true; app.montageOuvert(); app.recalculer(); }
                     else app.note("Reprise impossible : " + erreur);
                     ImGui::CloseCurrentPopup();
                 }
@@ -579,6 +615,7 @@ int main(int, char**)
                 app.selection = -1;
                 app.ajusterVue = true;
                 app.note("Montage ouvert : " + nomRecu);
+                app.montageOuvert();
                 app.recalculer();
             } else {
                 app.note("Ouverture impossible : " + erreur);
@@ -599,6 +636,7 @@ int main(int, char**)
                     app.fichierCourant = chemin;
                     app.selection = -1;
                     app.note(std::string("Montage ouvert : ") + chemin);
+                    app.montageOuvert();
                     app.recalculer();
                 } else {
                     app.note("Ouverture impossible : " + erreur);
@@ -620,6 +658,38 @@ int main(int, char**)
             }
             ImGui::SameLine();
             if (ImGui::Button("Annuler")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+
+        if (demandeExport) { ImGui::OpenPopup("Exporter le schéma"); demandeExport = false; }
+        if (ImGui::BeginPopupModal("Exporter le schéma", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            static char base[512] = "montage";
+            static bool mesures = true;
+            if (ImGui::IsWindowAppearing() && !app.fichierCourant.empty()) {
+                std::string nom = app.fichierCourant;
+                if (nom.size() > 5 && nom.compare(nom.size() - 5, 5, ".croc") == 0) nom.resize(nom.size() - 5);
+                std::snprintf(base, sizeof base, "%s", nom.c_str());
+            }
+#ifndef __EMSCRIPTEN__
+            ImGui::TextUnformatted("Nom du fichier, sans extension :");
+            ImGui::SetNextItemWidth(420);
+            ImGui::InputText("##base", base, sizeof base);
+#endif
+            ImGui::Checkbox("Montrer les valeurs mesurées", &mesures);
+            ImGui::TextDisabled("À décocher pour une évaluation : U et I disparaissent du schéma.");
+            ImGui::Checkbox("Composants sur fond blanc (pour l'imprimante)", &app.exportSansCouleur);
+            ImGui::Separator();
+            app.masquerMesures = !mesures;
+            bool fini = false;
+            if (ImGui::Button("PNG"))  { exporterImage(app, base, true);  fini = true; }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Image, pour LibreOffice, Word ou un diaporama");
+            ImGui::SameLine();
+            if (ImGui::Button("SVG"))  { exporterImage(app, base, false); fini = true; }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Dessin vectoriel, modifiable dans Inkscape");
+            ImGui::SameLine();
+            if (ImGui::Button("Annuler")) fini = true;
+            app.masquerMesures = false;
+            if (fini) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
 

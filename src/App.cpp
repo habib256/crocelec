@@ -28,6 +28,7 @@ void App::annuler()
 {
     if (historique.empty()) return;
     refaits.push_back(circuit);
+    garderEtats(circuit, historique.back());
     circuit = historique.back();
     historique.pop_back();
     selection = -1;
@@ -39,6 +40,7 @@ void App::refaire()
 {
     if (refaits.empty()) return;
     historique.push_back(circuit);
+    garderEtats(circuit, refaits.back());
     circuit = refaits.back();
     refaits.pop_back();
     selection = -1;
@@ -61,20 +63,26 @@ std::string App::conseil() const
     const Elem* ouvert = nullptr;
     for (const Elem& e : circuit.elems) {
         if (estGenerateur(e.kind)) generateur = true;
-        if (e.kind == Kind::Lampe || e.kind == Kind::Moteur || e.kind == Kind::Del || e.kind == Kind::Resistance)
+        if (e.kind == Kind::Lampe || e.kind == Kind::Moteur || estRecepteur(e.kind) ||
+            e.kind == Kind::Condensateur || e.kind == Kind::Bobine)
             recepteur = true;
+        // Chargé, un condensateur n'a plus besoin de pile.
+        if (e.kind == Kind::Condensateur && std::fabs(e.uC) > 0.01) generateur = true;
         if (e.grillee && !detruit) detruit = &e;
         if (e.kind == Kind::Interrupteur && !e.ferme && !ouvert && variante(e) != 2) ouvert = &e;
     }
     if (diag.courtCircuit) return "Court-circuit : un fil relie directement les deux bornes du générateur.";
     if (!diag.branchement.empty()) return diag.branchement;
     if (detruit) return detruit->nom + " ne fonctionne plus : clique dessus avec le crocodile pour le réparer.";
-    if (!generateur) return "Il manque une pile pour faire circuler le courant.";
-    if (!recepteur) return "Ajoute une lampe ou un autre récepteur.";
+    if (diag.instable) return "Ce montage n'a pas d'état stable : une sortie revient sur sa propre entrée et la contredit.";
+    const bool elec = electronique(circuit);
+    if (!generateur && !elec) return "Il manque une pile pour faire circuler le courant.";
+    if (!recepteur && !elec) return "Ajoute une lampe ou un autre récepteur.";
     const int libres = (int)extremitesLibres(circuit).size();
     if (libres == 1) return "Il reste une borne à relier (rond rouge) : clique dessus pour dérouler un fil.";
     if (libres > 1) return "Il reste " + std::to_string(libres) + " bornes à relier (ronds rouges) : clique l'une, puis l'autre.";
-    if (!diag.boucleFermee && ouvert)
+    // Condensateur chargé : le courant s'arrête, circuit fermé ou non.
+    if (!elec && !diag.boucleFermee && ouvert && courbe.empty())
         return estPoussoir(*ouvert) ? "Le circuit est ouvert : garde le bouton de " + ouvert->nom + " appuyé pour le fermer."
                                     : "Le circuit est ouvert : clique le bouton de " + ouvert->nom + " pour le fermer.";
     const std::vector<char> secteur = surSecteur(circuit);
@@ -195,6 +203,7 @@ void App::coller()
         // Décalé, sinon la copie serait branchée exactement sur l'original.
         e.a.x += 2; e.a.y += 2;
         e.b.x += 2; e.b.y += 2;
+        e.uC = e.iL = e.phase = 0;
         e.nom.clear();                       // la pose lui donne un nom libre
         selection = circuit.ajouter(e);
     }
@@ -240,6 +249,7 @@ void App::recalculer()
 {
     diag = resoudre(circuit);
     for (const std::string& m : diag.messages) note(m);
+    noterCourbe(0.0);
 }
 
 } // namespace croc

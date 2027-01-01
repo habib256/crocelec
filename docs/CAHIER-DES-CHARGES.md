@@ -394,6 +394,8 @@ Le logiciel est accepté si, sans intervention manuelle :
 
 Volontairement exclus du programme de collège, mais l'architecture doit pouvoir les accueillir plus tard sous un mode **« Lycée »** masqué par défaut : courant alternatif et oscilloscope, condensateurs et bobines (régimes transitoires RC/RL), transistors et amplificateurs, logique numérique, triphasé, simulation SPICE avancée (analyse fréquentielle, Monte-Carlo).
 
+> **Mise à jour du 01/01/2027** : ce mode « Lycée », masqué par défaut, existe. Il couvre le GBF et l'oscilloscope, les condensateurs et bobines, le transistor, l'amplificateur opérationnel et les portes logiques. Le triphasé et la simulation avancée restent exclus.
+
 Également hors périmètre : compte utilisateur en ligne, sauvegarde cloud, classe virtuelle, notation transmise à l'ENT.
 
 ---
