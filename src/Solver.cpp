@@ -51,6 +51,8 @@ double eclatLampe(const Elem& e)
 
 namespace {
 
+constexpr double kRTransfo = 0.1;   // enroulements d'un transformateur, vus du secondaire
+
 // Résistance interne prêtée à une pile idéale quand le montage la court-circuite.
 // Une pile plate réelle vaut quelques dixièmes d'ohm : c'est ce qui transforme
 // un système singulier (courant infini) en un courant énorme mais calculable,
@@ -115,6 +117,14 @@ double fem(const Elem& e, double h) { return e.kind == Kind::Gbf ? femGbf(e, h) 
 
 } // namespace
 
+// Résistance de sortie d'une porte : 1 Ω par défaut, celle de sa famille (TTL,
+// CMOS…) quand le fichier d'origine la donne. Elle est rangée dans `calibre`.
+static double sortieResistance(const Elem& e)
+{
+    const bool porte = e.kind == Kind::Porte || e.kind == Kind::Non;
+    return porte && e.calibre != 20.0 ? e.calibre : kRSortie;
+}
+
 // Résistance retenue pour un dipôle à cette itération. Les dipôles non
 // linéaires (lampe, DEL) lisent l'état du tour précédent.
 double resistanceModele(const Elem& e)
@@ -126,7 +136,7 @@ double resistanceModele(const Elem& e)
     case Kind::Moteur:       return e.valeur > 0 ? e.valeur : 1e-3;
     case Kind::Voltmetre:    return kRVoltmetre;
     case Kind::Amperemetre:  return e.grillee ? kROuvert : kRAmperemetre;
-    case Kind::Lampe:        return e.grillee ? kROuvert
+    case Kind::Lampe:        return e.grillee ? kROuvert : e.calibre == 1.0 ? e.valeur * e.valeur / std::max(e.valeur2, 1e-6)
                                               : (e.rEff > 0 ? e.rEff : resistanceLampe(e.valeur, e.valeur2, 0.0));
     case Kind::Thermistance:
     case Kind::Photoresistance: return resistanceCapteur(e);
@@ -185,11 +195,13 @@ bool reglerPortes(Circuit& c, Potentiel potentiel, bool& change)
         if (c.elems[k].kind == Kind::Porte) source[c.elems[k].nc] = k;
         if (c.elems[k].kind == Kind::Non)   source[c.elems[k].nb] = k;
     }
-    auto niveau = [&](int nd) { return source[nd] >= 0 ? c.elems[source[nd]].etat != 0 : potentiel(nd) > kSeuilLogique; };
+    double haut = kVLogique;
+    auto niveau = [&](int nd) { return source[nd] >= 0 ? c.elems[source[nd]].etat != 0 : potentiel(nd) > haut * 0.5; };
     for (std::size_t tour = 0; tour <= c.elems.size() + 2; ++tour) {
         bool bouge = false;
         for (Elem& e : c.elems) {
             if (e.kind != Kind::Porte && e.kind != Kind::Non) continue;
+            haut = niveauHaut(e);
             const bool s = e.kind == Kind::Non ? !niveau(e.na) : calculPorte(variante(e), niveau(e.na), niveau(e.nb));
             if (s != (e.etat != 0)) { e.etat = s; bouge = change = true; }
         }
@@ -210,9 +222,42 @@ Norton equivalent(const Elem& e, double h)
     return {g, g * valeur / h * e.iL};
 }
 
+constexpr double kFuite = 3e-12, kAttache = 1e-3;
+
+// Un circuit que rien ne relie au 0 V (le second d'un relais ou d'un transformateur) a
+// pour origine la borne − de son premier générateur. Rend ces bornes : les attacher au
+// 0 V n'y fait passer aucun courant.
+std::vector<int> circuitsSepares(const Circuit& c, int ref)
+{
+    const int n = c.net.nbNoeuds;
+    std::vector<int> parent(n + 1);                  // n : le 0 V
+    for (int k = 0; k <= n; ++k) parent[k] = k;
+    auto racine = [&](int x) { while (parent[x] != x) x = parent[x] = parent[parent[x]]; return x; };
+    auto unir = [&](int a, int b) { parent[racine(a < 0 ? n : a)] = racine(b < 0 ? n : b); };
+    if (ref >= 0) unir(ref, -1);
+    for (const Elem& e : c.elems) {
+        if (e.na < 0) continue;
+        if (e.kind == Kind::Boitier) {
+            for (const Branche& b : branches(e)) unir(b.p < 0 ? -1 : e.noeuds[b.p], b.q < 0 ? -1 : e.noeuds[b.q]);
+            if (e.modele == Modele::Transformateur) { unir(e.noeuds[0], e.noeuds[1]); unir(e.noeuds[2], e.noeuds[3]); }
+            continue;
+        }
+        if (e.kind == Kind::EntreeLogique || e.kind == Kind::Porte || e.kind == Kind::Non || e.kind == Kind::Aop) unir(e.nc >= 0 ? e.nc : e.nb, -1);
+        if (e.kind == Kind::Porte || e.kind == Kind::Non) { unir(e.na, -1); unir(e.nb, -1); }
+        if (e.kind == Kind::Porte || e.kind == Kind::Non || e.kind == Kind::Aop) continue;
+        unir(e.na, e.nb);
+        if (e.nc >= 0) unir(e.na, e.nc);
+    }
+    std::vector<int> v;
+    for (const Elem& e : c.elems)
+        if (estGenerateur(e.kind) && e.na >= 0 && racine(e.na) != racine(n)) { v.push_back(e.na); unir(e.na, -1); }
+    return v;
+}
+
 bool passe(Circuit& c, Diagnostic& diag, double rSecours, double h)
 {
     const int nbNoeuds = c.net.nbNoeuds;
+    c.net.potentiel.resize(nbNoeuds, 0.0);
 
     // Électronique : la référence est la masse. Sans masse ni générateur, tous les
     // nœuds sont inconnus et les potentiels se comptent depuis un 0 V sous-entendu.
@@ -257,6 +302,8 @@ bool passe(Circuit& c, Diagnostic& diag, double rSecours, double h)
         return (ref < 0 || noeud < ref) ? noeud : noeud - 1;
     };
 
+    const std::vector<int> attaches = circuitsSepares(c, ref);
+
     std::vector<double> A, rhs, x;
     bool convergence = false;
 
@@ -289,10 +336,27 @@ bool passe(Circuit& c, Diagnostic& diag, double rSecours, double h)
         // Conductance de fuite sur chaque nœud : un montage inachevé comporte
         // toujours des nœuds flottants, et sans elle la matrice serait
         // singulière alors que la réponse physique (aucun courant) est claire.
-        for (int i = 0; i < nNode; ++i) A[(std::size_t)i * n + i] += 1e-12;
+        // Elle l'emporte sur un interrupteur ouvert : comme dans Crocodile Clips, un
+        // fil en l'air est donc à 0 V, et non à mi-chemin entre ses voisins.
+        for (int i = 0; i < nNode; ++i) A[(std::size_t)i * n + i] += kFuite;
+        for (int nd : attaches) if (idx(nd) >= 0) A[(std::size_t)idx(nd) * n + idx(nd)] += kAttache;
 
         for (const Elem& e : c.elems) {
             if (e.na < 0 || e.nb < 0) continue;
+            if (e.kind == Kind::Boitier) {
+                auto nd = [&](int k) { return k < 0 ? -1 : e.noeuds[k]; };
+                for (const Branche& b : branches(e)) {
+                    stampG(nd(b.p), nd(b.q), b.g);
+                    stampI(nd(b.p), nd(b.q), -b.j);
+                }
+                if (e.modele == Modele::Transformateur) {      // i = g × (U1/n − U2), et I1 = I2/n
+                    const double w[] = {1.0 / e.valeur, -1.0 / e.valeur, -1.0, 1.0};
+                    for (int p = 0; p < 4; ++p)
+                        for (int q = 0; q < 4; ++q)
+                            if (idx(nd(p)) >= 0 && idx(nd(q)) >= 0) A[(std::size_t)idx(nd(p)) * n + idx(nd(q))] += w[p] * w[q] / kRTransfo;
+                }
+                continue;
+            }
             if (generateurActif(e)) {
                 const double r = resistanceInterne(e);
                 if (r > 1e-9) {                     // Norton : E/r en parallèle sur 1/r
@@ -313,8 +377,9 @@ bool passe(Circuit& c, Diagnostic& diag, double rSecours, double h)
             };
             // Sortie d'un composant alimenté à part : une tension, comptée depuis la masse.
             auto stampSortie = [&](int nd, double volts) {
-                stampG(nd, -1, 1.0 / kRSortie);
-                stampI(nd, -1, volts / kRSortie);
+                const double rs = sortieResistance(e);
+                stampG(nd, -1, 1.0 / rs);
+                stampI(nd, -1, volts / rs);
             };
             switch (e.kind) {
             case Kind::Masse: case Kind::SortieLogique: case Kind::Point: break;
@@ -322,11 +387,11 @@ bool passe(Circuit& c, Diagnostic& diag, double rSecours, double h)
             case Kind::Porte:
                 stampG(e.na, -1, 1.0 / kREntree);
                 stampG(e.nb, -1, 1.0 / kREntree);
-                stampSortie(e.nc, e.etat ? kVLogique : 0.0);
+                stampSortie(e.nc, e.etat ? niveauHaut(e) : 0.0);
                 break;
             case Kind::Non:
                 stampG(e.na, -1, 1.0 / kREntree);
-                stampSortie(e.nb, e.etat ? kVLogique : 0.0);
+                stampSortie(e.nb, e.etat ? niveauHaut(e) : 0.0);
                 break;
             case Kind::Aop:
                 if (e.etat == 0) {
@@ -346,15 +411,16 @@ bool passe(Circuit& c, Diagnostic& diag, double rSecours, double h)
                 break;
             case Kind::Transistor: {
                 if (e.etat == 0 || e.grillee) { stampG(e.na, e.nb, 1.0 / kROuvert); break; }
+                const double s = variante(e) ? -1.0 : 1.0;      // PNP : mêmes équations, tensions et courants inversés
                 const double g = 1.0 / kRBase;
                 stampG(e.nc, e.nb, g);
-                stampI(e.nc, e.nb, kSeuilBase * g);
+                stampI(e.nc, e.nb, s * kSeuilBase * g);
                 if (e.etat == 1) {
                     stampCommande(e.na, e.nb, e.nc, e.nb, e.valeur * g);
-                    stampI(e.na, e.nb, e.valeur * kSeuilBase * g);
+                    stampI(e.na, e.nb, s * e.valeur * kSeuilBase * g);
                 } else {
                     stampG(e.na, e.nb, 1.0 / kRSaturation);
-                    stampI(e.na, e.nb, kVSaturation / kRSaturation);
+                    stampI(e.na, e.nb, s * kVSaturation / kRSaturation);
                 }
                 break;
             }
@@ -367,7 +433,7 @@ bool passe(Circuit& c, Diagnostic& diag, double rSecours, double h)
                     stampG(e.na, e.nb, g);
                     stampI(e.na, e.nb, seuilDiode(e) * g);
                 } else {
-                    stampG(e.na, e.nb, 1.0 / kROuvert);
+                    stampG(e.na, e.nb, 1.0 / (e.grillee ? kROuvert : kRBloquee));
                 }
                 break;
             }
@@ -412,6 +478,23 @@ bool passe(Circuit& c, Diagnostic& diag, double rSecours, double h)
         for (Elem& e : c.elems) {
             if (e.na < 0 || e.nb < 0) continue;
             e.u = potentiel(e.na) - (nbBornes(e.kind) == 1 ? 0.0 : potentiel(e.nb));
+            if (e.kind == Kind::Boitier) {
+                e.iPattes.assign(e.noeuds.size(), 0.0);
+                auto v = [&](int k) { return k < 0 ? 0.0 : potentiel(e.noeuds[k]); };
+                for (const Branche& b : branches(e)) {
+                    const double i = b.g * (v(b.p) - v(b.q)) + b.j;
+                    if (b.p >= 0) e.iPattes[b.p] += i;
+                    if (b.q >= 0) e.iPattes[b.q] -= i;
+                }
+                if (e.modele == Modele::Transformateur) {
+                    const double i2 = ((v(0) - v(1)) / e.valeur - (v(2) - v(3))) / kRTransfo;
+                    e.iPattes = {i2 / e.valeur, -i2 / e.valeur, -i2, i2};
+                }
+                e.i = e.iPattes[0];
+                e.p = 0.0;
+                for (std::size_t k = 0; k < e.noeuds.size(); ++k) e.p += v((int)k) * e.iPattes[k];
+                continue;
+            }
             if (nbBornes(e.kind) == 3 || e.kind == Kind::Non || nbBornes(e.kind) == 1) {
                 const double va = potentiel(e.na), vb = potentiel(e.nb), vc = e.nc >= 0 ? potentiel(e.nc) : 0.0;
                 e.i = e.ic = e.rEff = 0.0;
@@ -426,8 +509,8 @@ bool passe(Circuit& c, Diagnostic& diag, double rSecours, double h)
                     e.i = (va - (e.ferme ? vb : vc)) / kRFil;
                     e.ic = e.ferme ? 0.0 : -e.i;
                     break;
-                case Kind::Porte: e.ic = (vc - (e.etat ? kVLogique : 0.0)) / kRSortie; break;
-                case Kind::Non:   e.i  = -(vb - (e.etat ? kVLogique : 0.0)) / kRSortie; break;
+                case Kind::Porte: e.ic = (vc - (e.etat ? niveauHaut(e) : 0.0)) / sortieResistance(e); break;
+                case Kind::Non:   e.i  = -(vb - (e.etat ? niveauHaut(e) : 0.0)) / sortieResistance(e); break;
                 case Kind::Aop: {
                     const double voulu = kGainAop * (vb - va);
                     e.ic = (vc - (etat == 0 ? voulu : etat > 0 ? e.valeur : e.valeur2)) / kRSortie;
@@ -438,15 +521,16 @@ bool passe(Circuit& c, Diagnostic& diag, double rSecours, double h)
                 }
                 case Kind::Transistor: {
                     if (e.grillee) { etat = 0; break; }
-                    const double ib = (vc - vb - kSeuilBase) / kRBase;
+                    const double s = variante(e) ? -1.0 : 1.0;
+                    const double ib = (s * (vc - vb) - kSeuilBase) / kRBase, uce = s * (va - vb);
                     if (etat > 0) {
-                        e.ic = ib;
-                        e.i = etat == 1 ? e.valeur * ib : (va - vb - kVSaturation) / kRSaturation;
+                        e.ic = s * ib;
+                        e.i = s * (etat == 1 ? e.valeur * ib : (uce - kVSaturation) / kRSaturation);
                     }
                     if (ib <= 0.0)                                          etat = 0;
                     else if (etat == 0)                                     etat = 1;
-                    else if (etat == 1 && va - vb < kVSaturation)           etat = 2;
-                    else if (etat == 2 && e.i > e.valeur * ib * (1 + 1e-9)) etat = 1;
+                    else if (etat == 1 && uce < kVSaturation)               etat = 2;
+                    else if (etat == 2 && s * e.i > e.valeur * ib * (1 + 1e-9)) etat = 1;
                     break;
                 }
                 default: break;
@@ -468,7 +552,7 @@ bool passe(Circuit& c, Diagnostic& diag, double rSecours, double h)
                 else          e.i = -x[nNode + srcCourant++];
             } else if (estDiode(e.kind)) {
                 if (delPassante(e)) e.i = (e.u - seuilDiode(e)) / e.rEff;
-                else                e.i = e.u / kROuvert;
+                else                e.i = e.u / (e.grillee ? kROuvert : kRBloquee);
             } else if (e.kind == Kind::Condensateur || e.kind == Kind::Bobine) {
                 const Norton eq = equivalent(e, h);
                 e.i = eq.g * e.u + eq.j;
@@ -477,7 +561,7 @@ bool passe(Circuit& c, Diagnostic& diag, double rSecours, double h)
             }
             e.p = e.u * e.i;
 
-            if (e.kind == Kind::Lampe && !e.grillee) {
+            if (e.kind == Kind::Lampe && !e.grillee && e.calibre != 1.0) {
                 // Au premier tour, la lampe est encore froide : le courant
                 // calculé est celui de l'allumage, pas celui du régime établi.
                 // Il faut donc forcer un tour de plus, sinon on déclarerait la
@@ -511,7 +595,7 @@ bool passe(Circuit& c, Diagnostic& diag, double rSecours, double h)
 }
 
 // Une passe, avec les secours prévus pour les piles court-circuitées.
-bool passeAvecSecours(Circuit& c, Diagnostic& diag, double h)
+bool passeSimple(Circuit& c, Diagnostic& diag, double h)
 {
     // Un générateur dont les deux bornes tombent sur le même nœud est
     // court-circuité : plus aucune équation ne le tient. On lui prête sa
@@ -520,6 +604,18 @@ bool passeAvecSecours(Circuit& c, Diagnostic& diag, double h)
         if (generateurActif(e) && e.na == e.nb && resistanceInterneDeclaree(e) <= 1e-9)
             return passe(c, diag, kRSecours, h);
     return passe(c, diag, 0.0, h) || passe(c, diag, kRSecours, h);   // seconde chance : piles réelles
+}
+
+// Relais, compteurs, 555 : chaque changement d'état en appelle un nouveau calcul,
+// jusqu'à ce que plus rien ne bouge.
+bool passeAvecSecours(Circuit& c, Diagnostic& diag, double h)
+{
+    for (int tour = 0; tour < 60; ++tour) {
+        if (!passeSimple(c, diag, h)) return false;
+        if (!evoluer(c)) return true;
+    }
+    diag.instable = true;
+    return true;
 }
 
 } // namespace
@@ -621,8 +717,8 @@ bool resoudreUneFois(Circuit& c, Diagnostic& diag, bool aussitot)
             }
         }
         if (e.kind == Kind::Buzzer) e.allume = std::fabs(e.u) >= kUBuzzer;
-        if (e.kind == Kind::SortieLogique) e.allume = e.u > kSeuilLogique;
-        if (e.kind == Kind::Transistor && !e.grillee && e.ic > kIBaseMax && !picDeCourant(e)) {
+        if (e.kind == Kind::SortieLogique) e.allume = e.u > (e.valeur2 > 0 ? e.valeur2 * 0.5 : kSeuilLogique);
+        if (e.kind == Kind::Transistor && !e.grillee && std::fabs(e.ic) > kIBaseMax && !picDeCourant(e)) {
             e.grillee = true;
             coupure   = true;
             diag.messages.push_back(e.nom + " a grillé : il faut une résistance de plusieurs kilo-ohms pour limiter le courant dans sa base.");
@@ -719,6 +815,10 @@ bool resoudreUneFois(Circuit& c, Diagnostic& diag, bool aussitot)
                     diag.branchement = e.nom + " est en dérivation sur " + r.nom + " : il le court-circuite. "
                                                "Un ampèremètre se branche EN SÉRIE.";
 
+        if (e.kind == Kind::Boitier && e.modele == Modele::Source && std::fabs(e.i) > kSeuilCourtCircuit && !picDeCourant(e)) {
+            diag.courtCircuit = true;
+            diag.messages.push_back("Court-circuit : une alimentation de " + fmtTension(e.valeur) + " débite " + fmtIntensite(std::fabs(e.i)) + ".");
+        }
         if (e.kind == Kind::Pile && std::fabs(e.i) > kSeuilCourtCircuit && !picDeCourant(e)) {
             diag.courtCircuit = true;
             diag.messages.push_back("Court-circuit : " + e.nom + " débite " + fmtIntensite(std::fabs(e.i)) +
@@ -805,7 +905,7 @@ Diagnostic avancer(Circuit& c, double dt)
     // et avancement des GBF.
     std::vector<int> dyn;
     for (int k = 0; k < (int)c.elems.size(); ++k)
-        if (estDynamique(c.elems[k].kind)) dyn.push_back(k);
+        if (estDynamique(c.elems[k]) && !estMecanique(c.elems[k])) dyn.push_back(k);
     const std::size_t nb = dyn.size();
     auto etat = [&](std::size_t n) -> double& {
         Elem& e = c.elems[dyn[n]];
@@ -814,10 +914,13 @@ Diagnostic avancer(Circuit& c, double dt)
     auto lire = [&]() {
         std::vector<double> v;
         for (std::size_t n = 0; n < nb; ++n) v.push_back(etat(n));
+        for (const Elem& e : c.elems) if (e.kind == Kind::Boitier) { v.push_back(e.etat); v.push_back(e.horloge); }
         return v;
     };
     auto fixer = [&](const std::vector<double>& v) {
         for (std::size_t n = 0; n < nb; ++n) etat(n) = v[n];
+        std::size_t n = nb;
+        for (Elem& e : c.elems) if (e.kind == Kind::Boitier) { e.etat = (int)v[n++]; e.horloge = (int)v[n++]; }
     };
 
     Diagnostic ignore;
@@ -826,6 +929,7 @@ Diagnostic avancer(Circuit& c, double dt)
         for (int k : dyn) {
             Elem& e = c.elems[k];
             if (e.kind == Kind::Gbf)         e.phase += e.valeur2 * h;
+            else if (e.kind == Kind::Boitier) { e.phase += e.valeur2 * h; e.phase -= std::floor(e.phase); }
             else if (e.kind == Kind::Bobine) e.iL = e.i;
             // Bornes reliées par un fil : il se décharge aussitôt.
             else e.uC = (e.na == e.nb) ? 0.0 : e.uC + e.i * h / std::max(e.valeur, 1e-12);
@@ -839,9 +943,11 @@ Diagnostic avancer(Circuit& c, double dt)
     // même quand la constante de temps est bien plus courte que le pas).
     const double hMini = dt / 256.0;
     double h = dt, reste = dt;
+    double hMaxi = dt;                       // ne sauter aucune impulsion d'horloge
+    for (int k : dyn) if (c.elems[k].kind == Kind::Boitier) hMaxi = std::min(hMaxi, std::max(0.2 / std::max(c.elems[k].valeur2, 1e-3), dt / 1000.0));
     int nbPas = 0;
     while (nb > 0 && reste > 1e-9 * dt) {
-        h = std::min(h, reste);
+        h = std::min({h, reste, hMaxi});
         const std::vector<double> v0 = lire();
         if (!pas(h)) break;
         const std::vector<double> v1 = lire();
@@ -851,7 +957,7 @@ Diagnostic avancer(Circuit& c, double dt)
         bool precis = true;
         for (std::size_t n = 0; n < nb; ++n) {
             const Kind k = c.elems[dyn[n]].kind;
-            if (k == Kind::Gbf) continue;
+            if (k == Kind::Gbf || k == Kind::Boitier) continue;
             const double absolue = (k == Kind::Bobine) ? 1e-6 : 2e-4;      // A, ou V
             const double relative = (k == Kind::Bobine) ? 2e-4 : 5e-5;
             if (std::fabs(v2[n] - v1[n]) > absolue + relative * std::fabs(v2[n])) precis = false;
@@ -864,6 +970,7 @@ Diagnostic avancer(Circuit& c, double dt)
         ++nbPas;
     }
     for (int k : dyn) c.elems[k].phase -= std::floor(c.elems[k].phase);
+    mouvoir(c, dt);
     Diagnostic diag = calculer(c, false);
     diag.pas = nbPas;
     return diag;

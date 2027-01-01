@@ -2,6 +2,7 @@
 // (mode Lycée).
 #include "App.h"
 #include "Format.h"
+#include "Oscillo.h"
 #include "Serialize.h"
 #ifdef __EMSCRIPTEN__
 #include "Web.h"
@@ -26,22 +27,6 @@ double potentielDe(const Circuit& c, int nd)
 }
 
 // ── Oscilloscope ─────────────────────────────────────────────────────────
-
-bool mesurable(const Elem& e)
-{
-    return e.kind == Kind::Voltmetre || e.kind == Kind::Point || e.kind == Kind::SortieLogique || estGenerateur(e.kind) ||
-           estRecepteur(e.kind) || e.kind == Kind::Condensateur || e.kind == Kind::Bobine;
-}
-
-double tensionVoie(const Circuit& c, const std::string& nom)
-{
-    for (const Elem& e : c.elems) {
-        if (e.nom != nom || e.kind == Kind::Fil) continue;
-        if (nbBornes(e.kind) == 1) return potentielDe(c, e.na);
-        return estGenerateur(e.kind) ? -e.u : e.u;      // du − vers le + pour un générateur
-    }
-    return 0.0;
-}
 
 constexpr int kDivX = 10, kDivY = 8, kFinesse = 600;
 
@@ -72,7 +57,7 @@ void acquerir(Acquisition& q, const App& app)
     q.a.clear();
     q.b.clear();
     for (int k = 0; k <= kFinesse; ++k) {
-        if (k && gbf) avancer(c, duree / kFinesse);
+        if (k && (gbf || dependDuTemps(c))) avancer(c, duree / kFinesse);
         q.a.push_back(tensionVoie(c, app.voieA));
         q.b.push_back(tensionVoie(c, app.voieB));
     }
@@ -241,6 +226,8 @@ void panneauOscilloscope(App& app)
         ImGui::TextDisabled("Un point toutes les %s : échantillonnage à %s", fmtDureeCourte(te).c_str(), fmtFrequence(1.0 / te).c_str());
         ImGui::PopTextWrapPos();
     }
+    if (ImGui::Button("Appareil complet...")) app.oscilloOuvert = true;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Ouvre l'oscilloscope de paillasse, avec tous ses boutons");
     if (cote) { ImGui::EndChild(); ImGui::SameLine(); }
 
     // Recalculé seulement si le montage ou le balayage a changé. L'état des portes et

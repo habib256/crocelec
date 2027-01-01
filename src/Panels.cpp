@@ -193,7 +193,8 @@ void contenuProprietes(App& app)
     const Circuit avant = app.circuit;
 
     Elem& e = app.circuit.elems[app.selection];
-    ImGui::Text("%s  —  %s", e.nom.c_str(), nomComposant(e.kind, variante(e)));
+    if (e.kind == Kind::Boitier) ImGui::TextUnformatted(estDecor(e) && e.modele == Modele::Inerte ? e.nom.c_str() : nomModele(e.modele));
+    else ImGui::Text("%s  —  %s", e.nom.c_str(), nomComposant(e.kind, variante(e)));
     if (!estAppareil(e.kind)) {      // sa face avant prend toute la place
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled("%s", aideComposant(e.kind, variante(e)));
@@ -412,7 +413,61 @@ void contenuProprietes(App& app)
         if (curseur("Résistance", e.valeur, 50.0f, 5000.0f, 0, kOhm, true)) change = true;
         ImGui::TextDisabled(e.allume ? "Il sonne." : "Il ne sonne pas : il lui faut au moins 2 V.");
         break;
+    case Kind::Boitier: {
+        switch (e.modele) {
+        case Modele::Source: if (curseur("Tension", e.valeur, std::min(-15.0f, (float)e.valeur), std::max(24.0f, (float)e.valeur), 2, "V")) change = true; break;
+        case Modele::Horloge:
+            if (curseur("Niveau haut", e.valeur, 1.0f, 15.0f, 1, "V")) change = true;
+            if (curseur("Fréquence", e.valeur2, 0.1f, 1000.0f, 1, "Hz", true)) change = true;
+            break;
+        case Modele::Relais:
+            if (curseur("Résistance de la bobine", e.valeur, 10.0f, 1000.0f, 0, kOhm, true)) change = true;
+            if (curseur("Tension de collage", e.valeur2, 1.0f, 24.0f, 1, "V")) change = true;
+            ImGui::TextDisabled(e.etat ? "Il est collé." : "Il est au repos.");
+            break;
+        case Modele::Force:          if (curseur("Force", e.valeur, 0.001f, 10.0f, 3, "N", true)) change = true; break;
+        case Modele::Masse:          if (curseur("Masse", e.valeur, 0.01f, 10.0f, 2, "kg", true)) change = true; break;
+        case Modele::Poulie:         if (curseur("Masse suspendue", e.valeur, 0.001f, 1.0f, 3, "kg", true)) change = true; break;
+        case Modele::Ressort:        if (curseur("Raideur", e.valeur, 0.1f, 1000.0f, 1, "N/m", true)) change = true; break;
+        case Modele::Volant:         if (curseur("Inertie", e.valeur, 1e-7f, 0.1f, 7, "kg.m²", true)) change = true; break;
+        case Modele::MoteurVitesse:  if (curseur("Vitesse", e.valeur, 1.0f, 3000.0f, 0, "tr/min", true)) change = true; break;
+        case Modele::Chariots:
+            if (curseur("Masse de gauche", e.valeur, 0.1f, 10.0f, 1, "kg", true)) change = true;
+            if (curseur("Masse de droite", e.valeur2, 0.1f, 10.0f, 1, "kg", true)) change = true;
+            if (ImGui::RadioButton("Choc élastique : ils rebondissent", &e.etat, 0)) change = true;
+            if (ImGui::RadioButton("Choc mou : ils repartent ensemble", &e.etat, 1)) change = true;
+            if (ImGui::RadioButton("Ressort entre les deux", &e.etat, 2)) change = true;
+            break;
+        case Modele::Engrenages: case Modele::Chaine:
+            for (double* dents : {&e.valeur, &e.valeur2}) {
+                int n = (int)*dents;
+                ImGui::PushID(dents);
+                ImGui::TextUnformatted(dents == &e.valeur ? "Roue de gauche" : "Roue de droite");
+                for (int choix : {8, 16, 24, 40}) {
+                    if (choix != 8) ImGui::SameLine();
+                    if (ImGui::RadioButton(std::to_string(choix).c_str(), &n, choix)) { *dents = choix; change = true; }
+                }
+                ImGui::PopID();
+            }
+            ImGui::TextDisabled("Nombres de dents. Rapport des vitesses : %s", fmtCourt(e.valeur / e.valeur2, 2).c_str());
+            break;
+        case Modele::Transformateur: if (curseur("Rapport", e.valeur, 0.01f, 100.0f, 2, ": 1", true)) change = true; break;
+        case Modele::HautParleur:    if (curseur("Résistance", e.valeur, 1.0f, 1000.0f, 0, kOhm, true)) change = true; break;
+        case Modele::Reseau:         if (curseur("Résistance", e.valeur, 10.0f, 1e5f, 0, kOhm, true)) change = true; break;
+        case Modele::Inverseur: case Modele::InverseurDouble: case Modele::InterrupteurDouble:
+            if (ImGui::Button("Basculer")) { basculer(app.circuit, app.selection); change = true; }
+            break;
+        default: break;
+        }
+        break;
+    }
     case Kind::Transistor:
+        {
+            int pnp = variante(e);
+            if (ImGui::RadioButton("NPN", &pnp, 0)) { e.valeur2 = 0; change = true; }
+            ImGui::SameLine();
+            if (ImGui::RadioButton("PNP", &pnp, 1)) { e.valeur2 = 1; change = true; }
+        }
         if (curseur("Gain", e.valeur, 10.0f, 500.0f, 0, "", true)) change = true;
         ImGui::BulletText("IB = %s", fmtIntensite(e.ic).c_str());
         ImGui::BulletText("IC = %s", fmtIntensite(e.i).c_str());
@@ -528,7 +583,8 @@ void panneauMesures(App& app)
 
         for (int k = 0; k < (int)app.circuit.elems.size(); ++k) {
             const Elem& e = app.circuit.elems[k];
-            if (e.kind == Kind::Fil || e.kind == Kind::Masse) continue;
+            if (e.kind == Kind::Fil || e.kind == Kind::Masse || estDecor(e)) continue;
+            if (estMecanique(e) && e.modele != Modele::MoteurCC) continue;
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             const bool selectionne = (k == app.selection);

@@ -35,7 +35,7 @@ Chaque push sur `main` met le site à jour, si la recette passe
 ## Recette
 
 ```bash
-./build/crocelec_tests      # 491 vérifications chiffrées, tirées des cours
+./build/crocelec_tests      # 606 vérifications chiffrées, tirées des cours
 ```
 
 Chaque test reprend une valeur écrite dans un chapitre : 9 V et cinq lampes en
@@ -141,6 +141,20 @@ Restent à saisir, faute du schéma exact du cours : le circuit mixte du TP
   Modèles simplifiés : seuil net pour les diodes, AOP et portes alimentés
   d'office, buzzer muet (il dessine des ondes).
 - **Fichiers** : format `.croc` texte, lisible et versionnable.
+- **Oscilloscope de paillasse** (Mesure > Oscilloscope de paillasse) : un appareil
+  analogique complet dans sa fenêtre, dont chaque bouton agit. Deux voies, AC/GND/DC,
+  inversion, ADD/ALT/CHOP, X-Y ; bases de temps A et B retardée, ×10 ; déclenchement
+  auto, normal ou unique, pente, niveau, source, retenue ; sortie de calibration.
+- **Mécanique** : forces, masses, ressorts, chariots, poulie, volant, engrenages, chaîne,
+  crémaillère, moteurs et microrupteur, calculés avec le circuit. Panneau **Courbe** :
+  position et vitesse.
+- **Son** des haut-parleurs et des buzzers (navigateur et Mac), à couper dans Affichage.
+- **Fichiers `.CKT` de Crocodile Clips 3** (versions 3 et 4 du format) : Fichier >
+  Ouvrir, glisser-déposer sur la fenêtre, ou `./build/crocelec PONT.CKT`. Textes,
+  composants, mécanique et réglages sont repris. Relais, 555, compteurs, bascules,
+  décodeurs, afficheur, transformateur, thyristor, PNP… sont aussi dans la barre
+  d'icônes en mode Lycée. L'enregistrement se fait en `.croc` : l'original n'est
+  jamais modifié.
 
 ## Structure
 
@@ -160,6 +174,11 @@ src/Exemples.cpp  montages du cours livrés avec le logiciel
 src/ExemplesMpi.cpp  montages des TP de l'option MPI (mode Lycée)
 src/Format.*      écriture française des grandeurs (virgule, mA, kΩ)
 src/Serialize.*   fichiers .croc
+src/Ckt.*         lecture des fichiers .CKT de Crocodile Clips 3
+src/Boitier.cpp   relais, 555, compteurs, bascules…
+src/Mecanique.cpp masses, ressorts, engrenages, moteurs
+src/Oscillo.*     moteur de l'oscilloscope de paillasse ; FaceOscillo.cpp : sa face avant
+src/Signal.cpp    signal des haut-parleurs ; Son.* : sa sortie audio
 src/Web.*         téléchargement et ouverture de fichiers dans le navigateur
 web/              page d'accueil de la version web, police embarquée
 tests/            recette chiffrée, sans interface

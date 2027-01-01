@@ -16,7 +16,12 @@ struct Circuit;
 std::string versTexte(const Circuit& c);
 bool depuisTexte(Circuit& c, const std::string& texte, std::string& erreur);
 
+// Le contenu d'un fichier, .croc ou .CKT de Crocodile Clips. `note` reçoit ce que
+// l'utilisateur doit savoir de la conversion ("" : rien).
+bool depuisOctets(Circuit& c, const std::string& octets, std::string& erreur, std::string& note);
+
 bool enregistrer(const Circuit& c, const std::string& chemin, std::string& erreur);
+bool ouvrir(Circuit& c, const std::string& chemin, std::string& erreur, std::string& note);
 bool ouvrir(Circuit& c, const std::string& chemin, std::string& erreur);
 
 } // namespace croc

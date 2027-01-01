@@ -15,10 +15,10 @@ croc::web::Pince  geste;
 
 } // namespace
 
-extern "C" EMSCRIPTEN_KEEPALIVE void croc_fichier_recu(const char* nom, const char* contenu)
+extern "C" EMSCRIPTEN_KEEPALIVE void croc_fichier_recu(const char* nom, const char* contenu, int taille)
 {
     nomRecu = nom;
-    contenuRecu = contenu;
+    contenuRecu.assign(contenu, taille);
     recu = true;
 }
 
@@ -113,14 +113,15 @@ EM_JS(void, js_demander_fichier, (), {
         lecteur.onload = function() {
             // Un montage pèse quelques kilo-octets. Au-delà de 1 Mo, l'élève
             // s'est trompé de fichier : on transmet du vide, refusé proprement.
-            var texte = fichier.size > 1048576 ? "" : lecteur.result;
+            var octets = new Uint8Array(lecteur.result);
             var n = stringToNewUTF8(fichier.name);
-            var c = stringToNewUTF8(texte);
-            _croc_fichier_recu(n, c);
+            var c = _malloc(octets.length + 1);
+            HEAPU8.set(octets, c);
+            _croc_fichier_recu(n, c, octets.length);
             _free(n);
             _free(c);
         };
-        lecteur.readAsText(fichier.size > 1048576 ? new Blob([]) : fichier);
+        lecteur.readAsArrayBuffer(fichier.size > 1048576 ? new Blob([]) : fichier);
     };
     champ.click();
 });

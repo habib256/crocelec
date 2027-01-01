@@ -9,6 +9,7 @@
 #pragma once
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace croc {
@@ -47,6 +48,50 @@ enum class Kind {
     EntreeLogique,
     SortieLogique,
     Point,          // nom donné à un endroit du montage
+    Boitier,        // composant à bornes quelconques, lu dans un fichier Crocodile Clips (voir Modele)
+    COUNT
+};
+
+// Ce qu'est un Boitier. Le numéro est écrit dans les fichiers : toujours ajouter à
+// la fin. Entre crochets, l'ordre des bornes.
+enum class Modele {
+    Inerte,             // dessiné, mais pas simulé : poulies, chariots, ressorts…
+    Texte,              // le texte est dans Elem::nom
+    Cadre,
+    Source,             // [borne] tension fixe comptée depuis le 0 V
+    Horloge,            // [sortie] ou [sortie, retour] : créneaux
+    Inverseur,          // [commun, repos, travail]
+    InverseurDouble,    // [commun, repos, travail] deux fois
+    InterrupteurDouble, // [entrée, sortie] deux fois
+    Relais,             // [bobine, bobine, commun, repos, travail]
+    Transformateur,     // [primaire, primaire, secondaire, secondaire]
+    Thyristor,          // [anode, gâchette, cathode]
+    Ne555,              // [Vcc, remise à 0, décharge, seuil, déclenchement, masse, contrôle, sortie]
+    HautParleur,        // [borne, borne]
+    Reseau,             // résistances égales : la borne k va à la borne n − 1 − k
+    Afficheur,          // [g, f, e, d, cathode commune, point, c, b, a]
+    Compteur10,         // [validation, horloge, remise à 0, D, C, B, A]
+    Compteur16,
+    Decade,             // [validation, horloge, remise à 0, sorties 9 à 0]
+    Decodeur,           // [A, B, C, D, sorties 9 à 0]
+    Decodeur7,          // [A, B, C, D, essai, extinction, mémoire, d, e, f, g, a, b, c]
+    BasculeD,           // [D, horloge, Q barre, Q]
+    BasculeJK,          // [mise à 1, J, horloge, K, remise à 0, Q barre, Q]
+    BasculeRS,          // [S, R, Q barre, Q]
+    NonEt3,             // [entrée, entrée, entrée, sortie]
+    // Mécanique (Mecanique.cpp). Toutes ces bornes sont des tiges ou des axes, sauf mention.
+    Force,              // [tige]
+    Masse,              // [gauche, droite]
+    Ressort,            // [tige], l'autre bout est fixé
+    Chariots,           // [tige du premier]
+    Poulie,             // [tige] une masse pend au bout du fil
+    Volant,             // [axe, axe]
+    Engrenages,         // [axe gauche, axe gauche, axe droit, axe droit]
+    Chaine,             // les mêmes
+    Cremaillere,        // [tige, tige, axe du pignon, axe du pignon]
+    MoteurVitesse,      // [axe]
+    MoteurCC,           // [borne électrique, borne électrique, axe]
+    Microrupteur,       // [tige, borne électrique, borne électrique]
     COUNT
 };
 
@@ -82,6 +127,7 @@ inline int nbBornes(Kind k)
     switch (k) {
     case Kind::Potentiometre: case Kind::Inverseur: case Kind::Transistor: case Kind::Aop: case Kind::Porte: return 3;
     case Kind::Masse: case Kind::EntreeLogique: case Kind::SortieLogique: case Kind::Point: return 1;
+    case Kind::Boitier: return 0;       // autant que dans Elem::pattes
     default: return 2;
     }
 }
@@ -113,6 +159,7 @@ struct Elem;
 // Quart de tour dans le sens horaire autour du milieu du dipôle, sans quitter
 // la grille (touche R, § 6.1). Quatre quarts de tour rendent le dipôle intact.
 void tourner(Elem& e);
+void recentrer(Elem& boitier, Pt coin1, Pt coin2, int finesse);   // le remet où il était avant de tourner, d'après ses anciens coins
 
 // Tracé orthogonal d'un fil (§ 6.1) : un segment s'il est droit, sinon deux,
 // horizontal puis vertical. Rend le point du coude, ou `b` s'il n'y en a pas.
@@ -145,9 +192,20 @@ struct Elem {
     //   Thermistance valeur = R à 25 °C (Ω)     valeur2 = température (°C)
     //   Photoresistance valeur = R en pleine lumière (Ω)  valeur2 = éclairement (%)
     //   Buzzer       valeur = R (Ω)
-    //   Transistor   valeur = gain en courant
+    //   Lampe        calibre = 1 : résistance constante, comme celle de Crocodile Clips
+    //   Transistor   valeur = gain en courant   valeur2 = 1 : PNP, 0 : NPN
     //   Aop          valeur, valeur2 = tensions de saturation haute et basse (V)
-    //   Porte        valeur = fonction (voir nomPorte)
+    //   Porte        valeur = fonction (voir nomPorte)   valeur2 = tension du niveau 1, 0 : 5 V
+    //   Non          valeur2 = tension du niveau 1, 0 : 5 V
+    //   Boitier      selon le modèle : Source, tension ; Horloge, tension et fréquence (Hz) ;
+    //                Relais, résistance de la bobine et tension de collage ; Transformateur,
+    //                rapport primaire / secondaire ; HautParleur et Reseau, résistance ;
+    //                circuits logiques, valeur2 = tension du niveau 1 (0 : 5 V)
+    //                mécanique : Force (N), etat = 1 elle pousse, 3 elle tire, 0 ou 2 rien ;
+    //                Masse, Poulie (kg) ; Ressort (N/m) ; Chariots, les deux masses,
+    //                etat = 0 choc élastique, 1 mou, 2 ressort entre eux ; Volant (kg·m²) ;
+    //                Engrenages, Chaine, les deux nombres de dents ; MoteurVitesse (tr/min) ;
+    //                pour tous, calibre = millimètres par demi-pas de grille
     //   EntreeLogique valeur = niveau haut (V)  ferme = vrai : 1
     // Trois bornes : `borne` à DixAmperes place la troisième de l'autre côté.
     double valeur  = 0;
@@ -184,6 +242,20 @@ struct Elem {
 
     double angle = 0;       // moteur : position du rotor à l'écran (radians)
 
+    // Boitier : `b` est un pas à droite de `a`, pour donner l'échelle au dessin. Ses bornes, comptées depuis `a` (la première est toujours en a), et
+    // les deux coins de son dessin, comptés en demi-pas de grille.
+    Modele modele = Modele::Inerte;
+    std::vector<Pt> pattes;
+    Pt     coin1, coin2;
+    int    horloge = -1;    // dernier niveau vu sur son entrée d'horloge (-1 : aucun encore)
+    std::vector<int>    noeuds;     // un par patte
+    std::vector<double> iPattes;    // courant qui entre par chaque patte
+
+    // Pièce mécanique : position (m, vers la droite, ou rad) et vitesse. Les chariots sont deux.
+    double x = 0, v = 0, x2 = 0, v2 = 0;
+    int    tenu = 0;        // l'élève tient la pièce (1), ou le second chariot (2)…
+    double cible = 0;       // …et l'amène là
+
     int na = -1, nb = -1, nc = -1;   // nœuds attribués par la netlist
     int circuit = -1;       // circuit fermé dont il fait partie, -1 : aucun
 };
@@ -207,6 +279,8 @@ const char* aideComposant(Kind k, int variante);
 inline int variante(const Elem& e)
 {
     if (e.kind == Kind::Porte) return (int)(e.valeur + 0.5);
+    if (e.kind == Kind::Transistor) return e.valeur2 > 0.5 ? 1 : 0;
+    if (e.kind == Kind::Boitier) return (int)e.modele;
     return (e.kind == Kind::Interrupteur || e.kind == Kind::Moteur) ? (int)(e.valeur2 + 0.5) : 0;
 }
 
@@ -246,6 +320,7 @@ struct Netlist {
 
 struct Circuit {
     std::vector<Elem> elems;
+    int finesse = 1;        // 2 : grille deux fois plus serrée (montages de Crocodile Clips)
     Netlist net;
 
     int  ajouter(const Elem& e);            // rend l'indice, nomme le dipôle
@@ -293,10 +368,55 @@ std::vector<char> surSecteur(const Circuit& c);
 
 // Composant dont l'état dépend du temps : le montage doit être avancé à chaque image.
 inline bool estDynamique(Kind k) { return k == Kind::Condensateur || k == Kind::Bobine || k == Kind::Gbf; }
+bool estMecanique(Modele m);
+inline bool estMecanique(const Elem& e) { return e.kind == Kind::Boitier && estMecanique(e.modele); }
+inline bool estDynamique(const Elem& e) { return estDynamique(e.kind) || (e.kind == Kind::Boitier && e.modele == Modele::Horloge) || estMecanique(e); }
 bool dependDuTemps(const Circuit& c);
 
 // Montage à trois bornes ou à masse : les lois « série / dérivation » n'y suffisent plus.
 bool electronique(const Circuit& c);
+
+// ── Boîtiers (Boitier.cpp) ───────────────────────────────────────────────
+
+const char* nomModele(Modele m);
+const char* aideModele(Modele m);
+inline bool estDecor(const Elem& e) { return e.kind == Kind::Boitier && (e.pattes.empty() || e.modele == Modele::Inerte); }
+bool estLogique(Modele m);
+Elem boitierNeuf(Modele m, int finesse);          // tel qu'on le prend dans la barre, première borne en (0, 0)
+bool pattesCorrectes(const Elem& e);              // assez de bornes pour son modèle, et la première en a
+inline double niveauHaut(const Elem& e) { return e.valeur2 > 0 ? e.valeur2 : 5.0; }   // Porte, Non et boîtiers logiques
+// Ce que l'élève manœuvre d'un clic.
+inline bool estManoeuvrable(const Elem& e)
+{
+    return e.kind == Kind::Interrupteur || e.kind == Kind::Inverseur || e.kind == Kind::EntreeLogique ||
+           (e.kind == Kind::Boitier && (e.modele == Modele::Inverseur || e.modele == Modele::InverseurDouble || e.modele == Modele::InterrupteurDouble));
+}
+int  sortieLogique(const Elem& e, int patte);     // 0 ou 1 ; -1 si cette patte n'est pas une sortie
+int  segments(const Elem& e);                     // Afficheur : un bit par patte allumée
+
+// Un boîtier vu du solveur : des conductances, i = g × (V(p) − V(q)) + j de p vers q.
+// Ce sont des rangs de pattes, -1 pour le 0 V.
+struct Branche { int p, q; double g, j; };
+std::vector<Branche> branches(const Elem& e);
+
+// Relais, 555, compteurs… changent d'état d'après les potentiels qui viennent d'être
+// calculés. Vrai si l'un d'eux a changé : il faut recalculer.
+bool evoluer(Circuit& c);
+
+// ── Mécanique (Mecanique.cpp) ────────────────────────────────────────────
+
+namespace moteur {                                // petit moteur de 6 V, d'après l'aide de Crocodile Clips
+constexpr double kR = 2.85, kBalais = 0.7;        // Ω, et V perdus dans les balais
+constexpr double kCouple = 3.65e-3, kFcem = 5.0e-3;   // N·m/A, V·s
+}
+bool patteMecanique(const Elem& e, int k);        // tige ou axe ; faux : borne électrique
+bool patteTournante(const Elem& e, int k);
+std::pair<double, double> butees(const Elem& e);  // positions extrêmes, en mètres
+bool glisse(const Elem& e);                       // pièce dont on peut tracer la position et la vitesse
+bool rupteurFerme(const Elem& e);
+bool enMouvement(const Circuit& c);
+std::vector<char> noeudsMecaniques(const Circuit& c);   // un drapeau par nœud : les fils y sont des tiges
+void mouvoir(Circuit& c, double dt);              // avance toutes les pièces ; la netlist doit être à jour
 
 // Endroits où trois conducteurs se touchent : les points pleins du schéma.
 std::vector<Pt> pointsDeJonction(const Circuit& c);
