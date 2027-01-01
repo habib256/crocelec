@@ -7,6 +7,7 @@
 // la lampe, trait long / trait court pour la pile.
 #include "App.h"
 #include "Format.h"
+#include "Toile.h"
 
 #include "imgui_internal.h"
 
@@ -27,7 +28,6 @@ const ImU32 kColGrille    = IM_COL32(120, 130, 145, 40);
 const ImU32 kColGrille5   = IM_COL32(120, 130, 145, 75);
 const ImU32 kColEncre     = IM_COL32(24, 30, 38, 255);
 const ImU32 kColCourant   = IM_COL32(198, 62, 35, 255);
-const ImU32 kColCorps     = IM_COL32(40, 230, 70, 255);
 const ImU32 kColSelection = IM_COL32(20, 110, 200, 255);
 const ImU32 kColNoeud     = IM_COL32(24, 30, 38, 255);
 const ImU32 kColLampeOn   = IM_COL32(255, 235, 40, 255);
@@ -76,15 +76,186 @@ float distancePointSegment(ImVec2 p, ImVec2 a, ImVec2 b)
 
 // ── Symboles ─────────────────────────────────────────────────────────────
 
-void traitEpais(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col, float ep)
+// Vu de loin, le texte rapetisse avec le schéma : à taille fixe, les étiquettes d'un
+// grand montage se recouvriraient.
+struct PoliceZoom {
+    const bool reduite;
+    explicit PoliceZoom(float zoom) : reduite(zoom < 0.7f)
+    {
+        if (reduite) ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * std::max(0.55f, zoom / 0.7f));
+    }
+    ~PoliceZoom() { if (reduite) ImGui::PopFont(); }
+    PoliceZoom(const PoliceZoom&) = delete;
+};
+
+void traitEpais(Toile* dl, ImVec2 a, ImVec2 b, ImU32 col, float ep)
 {
     dl->AddLine(a, b, col, ep);
 }
 
+// Troisième borne à l'écran, déduite des deux autres (voir troisiemeBorne()).
+ImVec2 borneC(const Elem& e, ImVec2 A, ImVec2 B)
+{
+    const ImVec2 d = normalise(B - A);
+    const float L = longueur(B - A);
+    ImVec2 n(d.y, -d.x);
+    if (e.kind == Kind::Transistor) n = n * -1.0f;
+    if (e.borne == BorneMultimetre::DixAmperes) n = n * -1.0f;
+    if (e.kind == Kind::Inverseur) return B + n * (L * 0.5f);
+    return (A + B) * 0.5f + n * (e.kind == Kind::Aop || e.kind == Kind::Porte ? 2.0f * L : 0.5f * L);
+}
+
+// Boîte d'un AOP ou d'une porte, entre les entrées A, B et la sortie C.
+struct Boite { ImVec2 o, x, y; };        // centre, demi-axe vers la sortie, demi-axe de A vers B
+Boite boite(const Elem& e, ImVec2 A, ImVec2 B)
+{
+    const ImVec2 m = (A + B) * 0.5f, v = borneC(e, A, B) - m;
+    return {m + v * 0.48f, v * 0.27f, (B - A) * 0.86f};
+}
+
+// Composants à une ou trois bornes, et la porte NON. Le texte des portes est tracé,
+// et non écrit, pour suivre le zoom.
+bool dessineElectronique(Toile* dl, const Elem& e, ImVec2 A, ImVec2 B, float zoom, ImU32 col)
+{
+    const ImVec2 d = normalise(B - A), n = perpendiculaire(d), centre = (A + B) * 0.5f;
+    const float L = longueur(B - A), ep = std::max(1.4f, 1.6f * zoom);
+    const ImVec2 C = nbBornes(e.kind) == 3 ? borneC(e, A, B) : B;
+    auto trait = [&](ImVec2 p, ImVec2 q, float k = 1.0f) { traitEpais(dl, p, q, col, ep * k); };
+    auto fleche = [&](ImVec2 de, ImVec2 vers, float t) {
+        const ImVec2 u = normalise(vers - de), w = perpendiculaire(u);
+        trait(de, vers - u * t);
+        dl->AddTriangleFilled(vers, vers - u * (1.6f * t) + w * (0.7f * t), vers - u * (1.6f * t) - w * (0.7f * t), col);
+    };
+    // Un signe dans une case : h = demi-hauteur. Toujours droit, même si la porte est tournée.
+    auto signe = [&](const char* s, ImVec2 p, float h) {
+        for (; *s; ++s, p.x += h * 1.25f) {
+            auto q = [&](float x, float y) { return p + ImVec2(x * h, y * h); };
+            switch (*s) {
+            case '1': trait(q(-0.25f, -0.6f), q(0.1f, -1)); trait(q(0.1f, -1), q(0.1f, 1)); break;
+            case '=': trait(q(-0.5f, -0.3f), q(0.5f, -0.3f)); trait(q(-0.5f, 0.3f), q(0.5f, 0.3f)); break;
+            case '>': trait(q(-0.5f, -0.8f), q(0.5f, -0.2f)); trait(q(0.5f, -0.2f), q(-0.5f, 0.4f)); trait(q(-0.5f, 0.9f), q(0.5f, 0.3f)); break;
+            case '+': trait(q(0, -0.6f), q(0, 0.6f)); trait(q(-0.6f, 0), q(0.6f, 0)); break;
+            case '-': trait(q(-0.6f, 0), q(0.6f, 0)); break;
+            case '&': {
+                const ImVec2 t[] = {q(0.75f, 1), q(-0.4f, -0.45f), q(-0.35f, -0.85f), q(0, -1), q(0.3f, -0.8f), q(0.25f, -0.4f),
+                                    q(-0.55f, 0.25f), q(-0.6f, 0.7f), q(-0.25f, 1), q(0.25f, 0.85f), q(0.7f, 0.15f)};
+                dl->AddPolyline(t, 11, col, ImDrawFlags_None, ep);
+                break;
+            }
+            }
+        }
+    };
+    auto cadre = [&](const Boite& b) {
+        dl->AddQuadFilled(b.o - b.x - b.y, b.o + b.x - b.y, b.o + b.x + b.y, b.o - b.x + b.y, kColCorps);
+        dl->AddQuad(b.o - b.x - b.y, b.o + b.x - b.y, b.o + b.x + b.y, b.o - b.x + b.y, col, ep);
+    };
+    auto rond = [&](ImVec2 p, float r) {
+        dl->AddCircleFilled(p, r, IM_COL32(255, 255, 255, 255), 16);
+        dl->AddCircle(p, r, col, 16, ep);
+    };
+
+    switch (e.kind) {
+    case Kind::Aop:
+    case Kind::Porte: {
+        const Boite b = boite(e, A, B);
+        const ImVec2 v = normalise(C - centre);
+        trait(A, A + v * (longueur(b.o - b.x - centre)));
+        trait(B, B + v * (longueur(b.o - b.x - centre)));
+        trait(b.o + b.x, C);
+        cadre(b);
+        const float h = L * 0.24f;
+        if (e.kind == Kind::Aop) {
+            signe("-", b.o - b.x * 0.68f - b.y * 0.58f, h * 0.75f);
+            signe("+", b.o - b.x * 0.68f + b.y * 0.58f, h * 0.75f);
+            const ImVec2 t = b.o + b.x * 0.3f;          // triangle : il amplifie
+            dl->AddTriangle(t + ImVec2(-h, -h) * 0.8f, t + ImVec2(-h, h) * 0.8f, t + ImVec2(h * 0.7f, 0), col, ep);
+        } else {
+            const int f = variante(e);
+            signe(f <= 1 ? "&" : f <= 3 ? ">1" : "=1", b.o - ImVec2(f <= 1 ? 0 : h * 0.6f, 0), h);
+            if (f == 1 || f == 3) rond(b.o + b.x + v * (L * 0.1f), L * 0.1f);
+        }
+        return true;
+    }
+    case Kind::Non: {
+        const float r = std::min(L * 0.25f, 20.0f * zoom);
+        trait(A, centre - d * r);
+        trait(centre + d * r, B);
+        cadre({centre, d * r, n * r});
+        signe("1", centre, r * 0.5f);
+        rond(centre + d * (r * 1.2f), r * 0.2f);
+        return true;
+    }
+    case Kind::Potentiometre: {
+        const float corps = std::min(L * 0.55f, 34.0f * zoom), h = 7.0f * zoom;
+        trait(A, centre - d * (corps * 0.5f));
+        trait(centre + d * (corps * 0.5f), B);
+        cadre({centre, d * (corps * 0.5f), n * h});
+        const ImVec2 v = normalise(C - centre);
+        fleche(C, centre + v * h, 5.0f * zoom);
+        // Repère du curseur sur la piste, côté a pour 1.
+        const ImVec2 p = centre + d * (corps * (0.5f - (float)std::clamp(e.valeur2, 0.0, 1.0)));
+        trait(p - n * h, p + n * h, 1.6f);
+        return true;
+    }
+    case Kind::Inverseur: {
+        const float r = 2.5f * zoom;
+        const ImVec2 cote = C - B, g = A + d * (L * 0.28f), p1 = B - d * (L * 0.28f), p2 = p1 + cote;
+        trait(A, g);
+        trait(p1, B);
+        trait(p2, C);
+        trait(g, e.ferme ? p1 : p2);
+        for (ImVec2 p : {g, p1, p2}) dl->AddCircleFilled(p, r, col, 12);
+        return true;
+    }
+    case Kind::Transistor: {
+        const ImVec2 v = normalise(C - centre);          // vers la base
+        const ImVec2 bb = centre + v * (L * 0.17f);      // barre de base
+        const float h = L * 0.17f;
+        const ImU32 c0 = e.grillee ? kColGrillee : col;
+        dl->AddCircleFilled(centre + v * (L * 0.05f), L * 0.27f, kColCorps, 24);
+        dl->AddCircle(centre + v * (L * 0.05f), L * 0.27f, c0, 24, ep);
+        trait(C, bb);
+        trait(bb - d * h, bb + d * h, 1.8f);
+        trait(A, centre - d * (L * 0.24f));
+        trait(centre - d * (L * 0.24f), bb - d * (h * 0.45f));
+        trait(centre + d * (L * 0.24f), B);
+        fleche(bb + d * (h * 0.45f), centre + d * (L * 0.24f), 4.5f * zoom);      // l'émetteur
+        return true;
+    }
+    case Kind::Masse: {
+        const float u = 9.0f * zoom;
+        trait(A, A + d * u);
+        for (int k = 0; k < 3; ++k) trait(A + d * (u + k * u * 0.45f) - n * (u * (1.0f - 0.33f * k)), A + d * (u + k * u * 0.45f) + n * (u * (1.0f - 0.33f * k)));
+        return true;
+    }
+    case Kind::EntreeLogique: {
+        const float r = 13.0f * zoom;
+        trait(A, B - d * r);
+        cadre({B, d * r, n * r});
+        signe(e.ferme ? "1" : "", B, r * 0.55f);
+        if (!e.ferme) dl->AddCircle(B, r * 0.45f, col, 16, ep);
+        return true;
+    }
+    case Kind::SortieLogique: {
+        const float r = 9.0f * zoom;
+        const ImVec2 o = A + d * (L * 0.5f);
+        trait(A, o);
+        dl->AddCircleFilled(o, r, e.allume ? kColLampeOn : IM_COL32(215, 218, 222, 255), 20);
+        dl->AddCircle(o, r, col, 20, ep);
+        return true;
+    }
+    case Kind::Point:
+        dl->AddCircleFilled(A, 3.2f * zoom, kColSelection, 12);
+        return true;
+    default: return false;
+    }
+}
+
 } // namespace
 
-void dessineSymbole(ImDrawList* dl, const Elem& e, ImVec2 A, ImVec2 B, float zoom, ImU32 col)
+void dessineSymbole(Toile* dl, const Elem& e, ImVec2 A, ImVec2 B, float zoom, ImU32 col)
 {
+    if (dessineElectronique(dl, e, A, B, zoom, col)) return;
     const ImVec2 d = normalise(B - A);
     const ImVec2 n = perpendiculaire(d);
     const float  L = longueur(B - A);
@@ -107,12 +278,48 @@ void dessineSymbole(ImDrawList* dl, const Elem& e, ImVec2 A, ImVec2 B, float zoo
         traitEpais(dl, A, B, col, ep);
         break;
 
-    case Kind::Resistance: {
+    case Kind::Resistance:
+    case Kind::Thermistance:
+    case Kind::Photoresistance: {
         amenees();
         const float h = 7.0f * zoom;
         ImVec2 p1 = c1 + n * h, p2 = c2 + n * h, p3 = c2 - n * h, p4 = c1 - n * h;
         dl->AddQuadFilled(p1, p2, p3, p4, kColCorps);
         dl->AddQuad(p1, p2, p3, p4, col, ep);
+        if (e.kind == Kind::Thermistance) {          // barre oblique : sa valeur dépend de la température
+            traitEpais(dl, c1 + n * (h * 1.7f), c2 - n * (h * 1.7f), col, ep);
+            traitEpais(dl, c2 - n * (h * 1.7f), c2 - n * (h * 1.7f) + d * (6.0f * zoom), col, ep);
+        }
+        if (e.kind == Kind::Photoresistance)         // la lumière qui arrive
+            for (int k : {-1, 1}) {
+                const ImVec2 bout = centre + d * (k * 6.0f * zoom) - n * (h + 2.0f * zoom);
+                const ImVec2 u = normalise(n - d * 0.5f), w = perpendiculaire(u);
+                traitEpais(dl, bout - u * (11.0f * zoom), bout, col, ep * 0.8f);
+                dl->AddTriangleFilled(bout, bout - u * (5.0f * zoom) + w * (2.5f * zoom), bout - u * (5.0f * zoom) - w * (2.5f * zoom), col);
+            }
+        break;
+    }
+
+    case Kind::Buzzer: {
+        // Demi-disque ; des ondes quand il sonne.
+        amenees();
+        const float r = corps * 0.42f;
+        ImVec2 p[17];
+        for (int k = 0; k <= 16; ++k) {
+            const float a = 3.1415927f * k / 16.0f;
+            p[k] = centre - d * (r * std::cos(a)) - n * (r * std::sin(a));
+        }
+        for (int k = 0; k < 16; ++k) dl->AddTriangleFilled(centre, p[k], p[k + 1], e.allume ? kColLampeOn : kColCorps);
+        dl->AddPolyline(p, 17, col, ImDrawFlags_None, ep);
+        traitEpais(dl, c1, c2, col, ep);
+        for (int o = 1; o <= 2 && e.allume; ++o) {
+            ImVec2 q[9];
+            for (int k = 0; k <= 8; ++k) {
+                const float a = 3.1415927f * (0.25f + 0.5f * k / 8.0f);
+                q[k] = centre - d * (r * (1.0f + 0.35f * o) * std::cos(a)) - n * (r * (1.0f + 0.35f * o) * std::sin(a));
+            }
+            dl->AddPolyline(q, 9, kColCourant, ImDrawFlags_None, ep);
+        }
         break;
     }
 
@@ -153,8 +360,13 @@ void dessineSymbole(ImDrawList* dl, const Elem& e, ImVec2 A, ImVec2 B, float zoo
                              : e.kind == Kind::Amperemetre ? "A"
                              : e.mode == ModeMultimetre::Tension   ? "V"
                              : e.mode == ModeMultimetre::Intensite ? "A" : kOhm;
+        const PoliceZoom police(zoom);
         const ImVec2 ts = ImGui::CalcTextSize(lettre);
         dl->AddText(ImVec2(centre.x - ts.x * 0.5f, centre.y - ts.y * 0.5f), col, lettre);
+        if (dl->bornesSignees) {             // un trait à côté de la borne COM : la lecture porte un signe
+            const ImVec2 p = centre + d * (r + 6.0f * zoom) + n * (7.0f * zoom);
+            traitEpais(dl, p - ImVec2(3.5f * zoom, 0), p + ImVec2(3.5f * zoom, 0), col, ep);
+        }
         break;
     }
 
@@ -247,6 +459,51 @@ void dessineSymbole(ImDrawList* dl, const Elem& e, ImVec2 A, ImVec2 B, float zoo
         break;
     }
 
+    case Kind::Condensateur: {
+        // Deux armatures en regard, de même longueur.
+        const float ecart = 4.0f * zoom;
+        for (float cote : {-1.0f, 1.0f}) {
+            const ImVec2 p = centre + d * (cote * ecart);
+            traitEpais(dl, cote < 0 ? A : B, p, col, ep);
+            traitEpais(dl, p - n * (11.0f * zoom), p + n * (11.0f * zoom), col, ep * 1.5f);
+        }
+        break;
+    }
+
+    case Kind::Bobine: {
+        // Quatre boucles, en demi-cercles.
+        amenees();
+        const float r = corps / 8.0f;
+        ImVec2 spires[41];
+        for (int k = 0; k <= 40; ++k) {
+            const float a = 3.1415927f * (k % 10) / 10.0f;
+            const ImVec2 o = c1 + d * (r * (1.0f + 2.0f * (k / 10)));
+            spires[k] = (k == 40) ? c2 : o - d * (r * std::cos(a)) - n * (r * 1.5f * std::sin(a));
+        }
+        dl->AddPolyline(spires, 41, col, ImDrawFlags_None, ep);
+        break;
+    }
+
+    case Kind::Gbf: {
+        // Cercle et forme du signal ; la borne + (côté b) est marquée.
+        amenees();
+        const float r = corps * 0.5f;
+        dl->AddCircleFilled(centre, r, kColCorps, 24);
+        dl->AddCircle(centre, r, col, 24, ep);
+        Elem signal = e;
+        signal.valeur = signal.valeur2 = 1.0;
+        signal.phase = 0.0;
+        ImVec2 p[41];
+        for (int k = 0; k <= 40; ++k)
+            p[k] = centre + ImVec2((k / 40.0f - 0.5f) * r * 1.2f, (float)-femGbf(signal, k / 40.001) * r * 0.36f);
+        dl->AddPolyline(p, 41, col, ImDrawFlags_None, ep * 0.8f);
+        const ImVec2 plus = centre + d * (r + 5.0f * zoom) + n * (6.0f * zoom);
+        const float q = 2.6f * zoom;
+        traitEpais(dl, plus - ImVec2(q, 0), plus + ImVec2(q, 0), col, ep * 0.8f);
+        traitEpais(dl, plus - ImVec2(0, q), plus + ImVec2(0, q), col, ep * 0.8f);
+        break;
+    }
+
     case Kind::Pile: {
         // Trait long = borne + (côté b), trait court = borne − (côté a).
         const float ecart = 4.5f * zoom;
@@ -287,6 +544,7 @@ void dessineSymbole(ImDrawList* dl, const Elem& e, ImVec2 A, ImVec2 B, float zoo
         break;
     }
 
+    case Kind::Diode:
     case Kind::Del: {
         amenees();
         const float r = 8.0f * zoom;
@@ -298,7 +556,7 @@ void dessineSymbole(ImDrawList* dl, const Elem& e, ImVec2 A, ImVec2 B, float zoo
         dl->AddTriangle(base1, base2, pointe, e.grillee ? kColGrillee : col, ep);
         traitEpais(dl, pointe + n * r, pointe - n * r, e.grillee ? kColGrillee : col, ep);
         // Les deux flèches qui distinguent la DEL de la diode.
-        for (int k = 0; k < 2; ++k) {
+        for (int k = 0; k < 2 && e.kind == Kind::Del; ++k) {
             const ImVec2 base = centre + n * (r + 4.0f * zoom) + d * (k * 6.0f * zoom - 3.0f * zoom);
             const ImVec2 bout = base + n * (7.0f * zoom) + d * (4.0f * zoom);
             traitEpais(dl, base, bout, col, ep * 0.8f);
@@ -318,8 +576,9 @@ namespace {
 // elle est bornée : au-delà, l'élève ne voit plus qu'un trait continu.
 void dessineCourant(ImDrawList* dl, const App& app, const Elem& e, ImVec2 A, ImVec2 B, bool alternatif)
 {
-    if (!app.reglages.animerCourant) return;
-    if (std::fabs(e.i) < 1e-5) return;
+    if (!app.reglages.animerCourant || estElectronique(e.kind)) return;
+    // Au lycée, 10 µA suffisent à charger un condensateur : on montre ce courant.
+    if (std::fabs(e.i) < (app.reglages.lycee && e.circuit >= 0 ? 1e-7 : 1e-5)) return;
     if (e.kind == Kind::Interrupteur && !e.ferme) return;
 
     float sens = (e.i > 0) ? 1.0f : -1.0f;
@@ -373,9 +632,17 @@ std::string valeurNominale(const Elem& e)
     case Kind::Pile:
     case Kind::Prise:
     case Kind::Lampe:      return fmtTension(e.valeur);
+    case Kind::Potentiometre:
     case Kind::Resistance: return fmtResistance(e.valeur);
+    case Kind::Thermistance:    return fmtCourt(e.valeur2, 1) + " °C";
+    case Kind::Photoresistance: return fmtCourt(e.valeur2, 0) + " %";
+    case Kind::Transistor: return "gain " + fmtCourt(e.valeur, 0);
+    case Kind::SortieLogique: return e.allume ? "1" : "0";
     case Kind::Fusible:    return fmtIntensite(e.valeur);
     case Kind::Materiau:   return nomMateriau((int)e.valeur);
+    case Kind::Condensateur: return fmtCapacite(e.valeur);
+    case Kind::Bobine:     return fmtInductance(e.valeur) + (e.valeur2 > 0 ? ", " + fmtResistance(e.valeur2) : "");
+    case Kind::Gbf:        return fmtTension(e.valeur) + ", " + fmtFrequence(e.valeur2);
     default:               return "";
     }
 }
@@ -393,32 +660,35 @@ struct Etiquette {
 Etiquette etiquette(const App& app, const Elem& e)
 {
     Etiquette t;
-    if (e.kind == Kind::Fil) return t;
+    // Ceux-là se reconnaissent à leur symbole : leur nom surchargerait le schéma.
+    if (e.kind == Kind::Fil || e.kind == Kind::Masse || e.kind == Kind::Porte || e.kind == Kind::Non || e.kind == Kind::Aop) return t;
 
     if (app.reglages.afficherNoms && !e.nom.empty()) t.lignes.push_back(e.nom);
-    switch (e.kind) {
+    if (app.masquerMesures && estAppareil(e.kind)) { /* évaluation : à l'élève de trouver */ }
+    else switch (e.kind) {
     // Un appareil de mesure affiche toujours ce qu'il lit.
     case Kind::Voltmetre:
-        t.lignes.push_back(calibreChoisi(e) ? lectureMultimetre(e) : fmtTension(std::fabs(e.u)));
+        t.lignes.push_back(calibreChoisi(e) ? lectureMultimetre(e) : fmtTension(app.reglages.lycee ? e.u : std::fabs(e.u)));
         break;
     case Kind::Amperemetre: 
-        t.lignes.push_back(e.grillee || calibreChoisi(e) ? lectureMultimetre(e) : fmtIntensite(std::fabs(e.i)));
+        t.lignes.push_back(e.grillee || calibreChoisi(e) ? lectureMultimetre(e) : fmtIntensite(app.reglages.lycee ? e.i : std::fabs(e.i)));
         break;
     case Kind::Multimetre:
         t.lignes.push_back(lectureMultimetre(e));
         break;
     default: {
-        const std::string v = valeurNominale(e);
+        const std::string v = e.kind == Kind::SortieLogique && app.masquerMesures ? "" : valeurNominale(e);
         if (!v.empty()) t.lignes.push_back(v);
         if (e.grillee)
             t.lignes.push_back(e.kind == Kind::Prise ? "disjoncteur déclenché" : e.kind == Kind::Fusible ? "fondu" : "grillée");
-        else if (app.reglages.afficherValeurs)
+        else if (app.reglages.afficherValeurs && !app.masquerMesures && !estElectronique(e.kind))
             t.lignes.push_back("U = " + fmtTension(std::fabs(e.u)) + "  I = " + fmtIntensite(std::fabs(e.i)));
         break;
     }
     }
     if (t.lignes.empty()) return t;
 
+    const PoliceZoom police(app.zoom);
     for (const std::string& l : t.lignes) t.taille.x = std::max(t.taille.x, ImGui::CalcTextSize(l.c_str()).x);
     t.taille.y = ImGui::GetTextLineHeight() * (float)t.lignes.size();
 
@@ -445,6 +715,24 @@ Etiquette etiquette(const App& app, const Elem& e)
         }
         return cout;
     };
+    if (nbBornes(e.kind) == 1) {              // juste à côté de sa borne
+        t.pos = e.kind == Kind::Point ? ImVec2(A.x + 4, A.y - t.taille.y - 3)
+              : vertical              ? ImVec2(centre.x + ecart * 0.8f, B.y - t.taille.y * 0.5f)
+              : e.kind == Kind::SortieLogique ? ImVec2(B.x + 2, B.y - t.taille.y * 0.5f)
+                                      : ImVec2(B.x - t.taille.x * 0.5f, B.y - 15.0f * app.zoom - t.taille.y - 2);
+        return t;
+    }
+    if (nbBornes(e.kind) == 3) {              // du côté opposé à la troisième borne
+        const ImVec2 C = versEcran(app, troisiemeBorne(e));
+        t.pos = place(vertical ? C.x < centre.x : C.y < centre.y);
+        if (e.kind == Kind::Transistor) t.pos = t.pos + normalise(centre - C) * (8.0f * app.zoom);
+        if (e.kind == Kind::Inverseur) {          // au-delà de la troisième borne, côté point commun
+            const ImVec2 v = C - B, d = normalise(A - B);
+            const ImVec2 m = centre + v + d * (14.0f * app.zoom);
+            t.pos = m - t.taille * 0.5f + normalise(v) * (vertical ? t.taille.x * 0.5f - 6.0f * app.zoom : 2.0f);
+        }
+        return t;
+    }
     t.pos = place(false);
     if (e.kind != Kind::Interrupteur) {
         const int cout = caches(t.pos);
@@ -453,9 +741,10 @@ Etiquette etiquette(const App& app, const Elem& e)
     return t;
 }
 
-void dessineEtiquette(ImDrawList* dl, const Etiquette& t, bool survolee)
+void dessineEtiquette(Toile* dl, const Etiquette& t, float zoom, bool survolee)
 {
     if (t.lignes.empty()) return;
+    const PoliceZoom police(zoom);
     dl->AddRectFilled(ImVec2(t.pos.x - 4, t.pos.y - 2), ImVec2(t.pos.x + t.taille.x + 4, t.pos.y + t.taille.y + 2),
                       survolee ? IM_COL32(215, 232, 252, 255) : IM_COL32(255, 255, 255, 215));
     float y = t.pos.y;
@@ -467,7 +756,7 @@ void dessineEtiquette(ImDrawList* dl, const Etiquette& t, bool survolee)
 
 // Flèche courbe autour du moteur : elle montre son sens de rotation. Du côté
 // opposé à l'étiquette, et immobile, pour se lire même en pause.
-void dessineSensRotation(ImDrawList* dl, const App& app, const Elem& e, double vitesse)
+void dessineSensRotation(Toile* dl, const App& app, const Elem& e, double vitesse)
 {
     if (vitesse == 0.0) return;
     const ImU32 couleur = IM_COL32(0, 110, 60, 255);
@@ -483,8 +772,12 @@ void dessineSensRotation(ImDrawList* dl, const App& app, const Elem& e, double v
     const float r = std::min(longueur(B - A) * 0.275f, 17.0f * app.zoom) + 7.0f * app.zoom;
     const float ep = std::max(2.0f, 2.2f * app.zoom), pointe = std::max(5.0f, 5.5f * app.zoom);
     const float fin = milieu + sens * 0.75f;
-    dl->PathArcTo(centre, r, milieu - sens * 0.95f, fin, 20);
-    dl->PathStroke(couleur, ImDrawFlags_None, ep);
+    ImVec2 arc[21];
+    for (int k = 0; k <= 20; ++k) {
+        const float a = milieu - sens * 0.95f + (fin - milieu + sens * 0.95f) * k / 20.0f;
+        arc[k] = centre + ImVec2(std::cos(a), std::sin(a)) * r;
+    }
+    dl->AddPolyline(arc, 21, couleur, ImDrawFlags_None, ep);
     const ImVec2 rayon(std::cos(fin), std::sin(fin));
     const ImVec2 avant = perpendiculaire(rayon) * sens;
     const ImVec2 p = centre + rayon * r;
@@ -494,12 +787,16 @@ void dessineSensRotation(ImDrawList* dl, const App& app, const Elem& e, double v
 // Le bouton à bascule sous l'interrupteur : c'est lui qu'on actionne.
 ImVec2 centreBouton(const App& app, const Elem& e)
 {
-    const ImVec2 A = versEcran(app, e.a), B = versEcran(app, e.b);
-    return (A + B) * 0.5f + coteBouton(A, B) * (26.0f * app.zoom);
+    const ImVec2 A = versEcran(app, e.a), B = versEcran(app, e.b), m = (A + B) * 0.5f;
+    if (e.kind == Kind::EntreeLogique) return B;
+    if (e.kind == Kind::Inverseur)            // à l'opposé de la troisième borne
+        return m + normalise(B - versEcran(app, troisiemeBorne(e))) * (22.0f * app.zoom);
+    return m + coteBouton(A, B) * (26.0f * app.zoom);
 }
 
 void dessineBouton(ImDrawList* dl, const App& app, const Elem& e)
 {
+    if (e.kind == Kind::EntreeLogique) return;       // le symbole est déjà un bouton
     const ImVec2 c = centreBouton(app, e);
     const float r = 13.0f * app.zoom, k = 7.0f * app.zoom;
     dl->AddRectFilled(c - ImVec2(r, r), c + ImVec2(r, r), IM_COL32(200, 200, 196, 255));
@@ -522,7 +819,7 @@ int boutonSousLaSouris(const App& app, ImVec2 souris)
     const float r = std::max(15.0f, 14.0f * app.zoom);
     for (int k = 0; k < (int)app.circuit.elems.size(); ++k) {
         const Elem& e = app.circuit.elems[k];
-        if (e.kind != Kind::Interrupteur) continue;
+        if (e.kind != Kind::Interrupteur && e.kind != Kind::Inverseur && e.kind != Kind::EntreeLogique) continue;
         const ImVec2 d = souris - centreBouton(app, e);
         if (std::fabs(d.x) <= r && std::fabs(d.y) <= r) return k;
     }
@@ -548,10 +845,11 @@ void ajusterLaVue(App& app, ImVec2 origine, ImVec2 taille)
     }
     int xmin = 1 << 30, xmax = -(1 << 30), ymin = 1 << 30, ymax = -(1 << 30);
     for (const Elem& e : app.circuit.elems) {
-        xmin = std::min({xmin, e.a.x, e.b.x});
-        xmax = std::max({xmax, e.a.x, e.b.x});
-        ymin = std::min({ymin, e.a.y, e.b.y});
-        ymax = std::max({ymax, e.a.y, e.b.y});
+        const Pt c = nbBornes(e.kind) == 3 ? troisiemeBorne(e) : e.a;
+        xmin = std::min({xmin, e.a.x, e.b.x, c.x});
+        xmax = std::max({xmax, e.a.x, e.b.x, c.x});
+        ymin = std::min({ymin, e.a.y, e.b.y, c.y});
+        ymax = std::max({ymax, e.a.y, e.b.y, c.y});
     }
     // Place pour les étiquettes, un peu moins sur un écran peu haut.
     const float marge = 90.0f, margeY = std::clamp(taille.y * 0.18f, 65.0f, 110.0f);
@@ -559,7 +857,7 @@ void ajusterLaVue(App& app, ImVec2 origine, ImVec2 taille)
     const float hauteur = std::max(1.0f, (float)(ymax - ymin)) * kGrille;
     const float zx = (taille.x - 2 * marge) / largeur;
     const float zy = (taille.y - 2 * margeY) / hauteur;
-    app.zoom = std::clamp(std::min(zx, zy), 0.35f, 1.6f);
+    app.zoom = std::clamp(std::min(zx, zy), 0.2f, 1.6f);
 
     const ImVec2 centreCanevas(origine.x + taille.x * 0.5f, origine.y + taille.y * 0.5f);
     const float cx = (xmin + xmax) * 0.5f * kGrille * app.zoom;
@@ -573,7 +871,14 @@ int dipoleSousLaSouris(const App& app, ImVec2 souris)
     float meilleure = 12.0f * std::max(0.6f, app.zoom);
     for (int k = (int)app.circuit.elems.size() - 1; k >= 0; --k) {
         const Elem& e = app.circuit.elems[k];
-        const float d = distancePointSegment(souris, versEcran(app, e.a), versEcran(app, e.b));
+        const ImVec2 A = versEcran(app, e.a), B = versEcran(app, e.b);
+        float d = distancePointSegment(souris, A, B);
+        if (nbBornes(e.kind) == 3) d = std::min(d, distancePointSegment(souris, (A + B) * 0.5f, versEcran(app, troisiemeBorne(e))));
+        if (e.kind == Kind::Aop || e.kind == Kind::Porte) {
+            const Boite b = boite(e, A, B);
+            const ImVec2 p = souris - b.o;
+            if (std::fabs(p.x) <= std::fabs(b.x.x) + std::fabs(b.y.x) && std::fabs(p.y) <= std::fabs(b.x.y) + std::fabs(b.y.y)) d = 0.0f;
+        }
         if (d < meilleure) { meilleure = d; trouve = k; }
     }
     return trouve;
@@ -589,7 +894,7 @@ bool extremiteSousLaSouris(const App& app, ImVec2 souris, Pt& extremite)
     float meilleure = rayon;
     bool trouve = false;
     for (const Elem& e : app.circuit.elems) {
-        for (Pt p : {e.a, e.b}) {
+        for (Pt p : bornes(e)) {
             const float d = longueur(souris - versEcran(app, p));
             if (d < meilleure) { meilleure = d; extremite = p; trouve = true; }
         }
@@ -630,6 +935,18 @@ Elem fabrique(Kind k, Pt a, Pt b, int variante)
     case Kind::Prise:       e.valeur = 230.0; e.valeur2 = 16.0; break; // disjoncteur 16 A
     case Kind::Fusible:     e.valeur = 0.5;                    break;
     case Kind::Materiau:    e.valeur = 0;                      break; // cuivre
+    case Kind::Condensateur: e.valeur = 1e-3;                  break; // 1000 µF : avec 100 Ω, τ = 0,1 s
+    case Kind::Bobine:      e.valeur = 0.1;  e.valeur2 = 10.0; break;
+    case Kind::Gbf:         e.valeur = 5.0;  e.valeur2 = 1.0;  e.calibre = 1; break; // 1 Hz : visible à l'œil
+    case Kind::Potentiometre:   e.valeur = 1000; e.valeur2 = 0.5; break;
+    case Kind::Diode:           e.valeur = 0.6;  e.valeur2 = 1.0; break;
+    case Kind::Thermistance:    e.valeur = 1000; e.valeur2 = 20;  break;
+    case Kind::Photoresistance: e.valeur = 400;  e.valeur2 = 100; break;
+    case Kind::Buzzer:          e.valeur = 300;                   break;
+    case Kind::Transistor:      e.valeur = 100;                   break;
+    case Kind::Aop:             e.valeur = 15;   e.valeur2 = -15; break;
+    case Kind::Porte:           e.valeur = variante;              break;
+    case Kind::EntreeLogique:   e.valeur = 5;    e.ferme = false; break;
     case Kind::Interrupteur:                      // posé ouvert, comme sur la paillasse
         e.valeur2 = variante;
         e.ferme = (variante == 2);
@@ -648,6 +965,7 @@ Elem composantEnMain(const App& app, ImVec2 souris)
     // D'abord le fil visé, sinon son voisin à une case : un doigt ne vise pas mieux.
     for (int tolerance = 0; tolerance <= 1; ++tolerance)
     for (const Elem& f : app.circuit.elems) {
+        if (nbBornes(app.enMain) != 2) break;
         if (f.kind != Kind::Fil || (f.a.x != f.b.x && f.a.y != f.b.y)) continue;
         const bool v = (f.a.x == f.b.x);
         const int mini = v ? std::min(f.a.y, f.b.y) : std::min(f.a.x, f.b.x);
@@ -665,10 +983,21 @@ Elem composantEnMain(const App& app, ImVec2 souris)
     if (app.enMainVertical) { a.y -= 2; b.y += 2; }
     else                    { a.x -= 2; b.x += 2; }
     if (app.enMainVertical && app.enMain == Kind::Pile) std::swap(a, b);   // borne + en haut
+    if (app.enMain == Kind::Aop || app.enMain == Kind::Porte) {        // entrées à gauche, sortie à droite
+        a = app.enMainVertical ? Pt{g.x + 1, g.y - 2} : Pt{g.x - 2, g.y - 1};
+        b = app.enMainVertical ? Pt{g.x - 1, g.y - 2} : Pt{g.x - 2, g.y + 1};
+    } else if (nbBornes(app.enMain) == 1) {
+        a = g;
+        b = app.enMain == Kind::Masse           ? Pt{g.x, g.y + 1}
+          : app.enMain == Kind::Point           ? Pt{g.x, g.y - 1}
+          : app.enMain == Kind::EntreeLogique   ? Pt{g.x - 2, g.y}
+                                                : Pt{g.x + 2, g.y};
+        if (app.enMainVertical && std::abs(b.x - a.x) == 2) b = Pt{g.x, g.y + b.x - a.x};
+    }
     Pt decalage{0, 0};
     bool accroche = false;
     for (Pt l : extremitesLibres(app.circuit))
-        for (Pt p : {a, b}) {
+        for (Pt p : bornes(fabrique(app.enMain, a, b, app.enMainVariante))) {
             const Pt d{l.x - p.x, l.y - p.y};
             if (std::abs(d.x) > 1 || std::abs(d.y) > 1) continue;
             if (!accroche || std::abs(d.x) + std::abs(d.y) < std::abs(decalage.x) + std::abs(decalage.y)) decalage = d;
@@ -680,6 +1009,44 @@ Elem composantEnMain(const App& app, ImVec2 souris)
 }
 
 } // namespace
+
+// ── Schéma seul, pour l'export en image (Export.cpp) ─────────────────────
+
+ImRect etendueMontage(const App& app)
+{
+    ImRect r(ImVec2(FLT_MAX, FLT_MAX), ImVec2(-FLT_MAX, -FLT_MAX));
+    for (const Elem& e : app.circuit.elems) {
+        const float m = (e.kind == Kind::Fil ? 2.0f : 28.0f) * app.zoom;      // symbole, halo, flèche du moteur
+        const ImVec2 A = versEcran(app, e.a), B = versEcran(app, e.b);
+        const ImVec2 n = perpendiculaire(normalise(B - A));
+        const ImVec2 cote(std::fabs(n.x) * m, std::fabs(n.y) * m);
+        r.Add(ImRect(ImMin(A, B) - cote, ImMax(A, B) + cote));
+        if (nbBornes(e.kind) == 3) r.Add(versEcran(app, troisiemeBorne(e)));
+        if (e.kind == Kind::Aop || e.kind == Kind::Porte) {       // la boîte dépasse de ses bornes
+            const Boite b = boite(e, A, B);
+            const ImVec2 d(std::fabs(b.x.x) + std::fabs(b.y.x) + 2, std::fabs(b.x.y) + std::fabs(b.y.y) + 2);
+            r.Add(ImRect(b.o - d, b.o + d));
+        }
+        const Etiquette t = etiquette(app, e);
+        if (!t.lignes.empty()) r.Add(ImRect(t.pos - ImVec2(4, 2), t.pos + t.taille + ImVec2(4, 2)));
+    }
+    if (r.Min.x > r.Max.x) r = ImRect(0, 0, 100, 60);
+    return r;
+}
+
+void dessineMontage(Toile& t, const App& app)
+{
+    t.bornesSignees = app.reglages.lycee;
+    const std::vector<char> secteur = surSecteur(app.circuit);
+    for (std::size_t k = 0; k < app.circuit.elems.size(); ++k) {
+        const Elem& e = app.circuit.elems[k];
+        dessineSymbole(&t, e, versEcran(app, e.a), versEcran(app, e.b), app.zoom, e.grillee ? kColGrillee : kColEncre);
+        if (e.kind == Kind::Moteur) dessineSensRotation(&t, app, e, vitesseMoteur(e, secteur[k]));
+    }
+    for (const Elem& e : app.circuit.elems) dessineEtiquette(&t, etiquette(app, e), app.zoom, false);
+    if (app.reglages.afficherNoeuds)
+        for (Pt p : pointsDeJonction(app.circuit)) t.AddCircleFilled(versEcran(app, p), 4.0f * app.zoom, kColNoeud, 14);
+}
 
 void panneauSchema(App& app)
 {
@@ -717,14 +1084,14 @@ void panneauSchema(App& app)
     // Zoom à la molette, centré sur le pointeur.
     if (survole && io.MouseWheel != 0.0f) {
         const Pt sousSouris = versGrille(app, souris);
-        app.zoom = std::clamp(app.zoom * (io.MouseWheel > 0 ? 1.12f : 1.0f / 1.12f), 0.35f, 3.5f);
+        app.zoom = std::clamp(app.zoom * (io.MouseWheel > 0 ? 1.12f : 1.0f / 1.12f), 0.2f, 3.5f);
         const ImVec2 apres = versEcran(app, sousSouris);
         app.pan = app.pan + (souris - apres);
     }
 
     if (app.pincement) {
         const float avant = app.zoom;
-        app.zoom = std::clamp(app.zoom * app.pinceFacteur, 0.35f, 3.5f);
+        app.zoom = std::clamp(app.zoom * app.pinceFacteur, 0.2f, 3.5f);
         app.pan = app.pinceCentre + (app.pan - app.pinceCentre) * (app.zoom / avant) + app.pinceDecalage;
         app.pincement = false;
         app.pinceFacteur = 1.0f;
@@ -736,7 +1103,7 @@ void panneauSchema(App& app)
     if (app.facteurZoom != 1.0f) {
         const ImVec2 milieu = origine + taille * 0.5f;
         const float avant = app.zoom;
-        app.zoom = std::clamp(app.zoom * app.facteurZoom, 0.35f, 3.5f);
+        app.zoom = std::clamp(app.zoom * app.facteurZoom, 0.2f, 3.5f);
         app.pan = milieu + (app.pan - milieu) * (app.zoom / avant);
         app.facteurZoom = 1.0f;
     }
@@ -797,8 +1164,8 @@ void panneauSchema(App& app)
                 poussoirTenu = survoleBouton;
             } else {
                 app.memoriser();
-                e.ferme = !e.ferme;
-                app.note(e.nom + (e.ferme ? " fermé : le circuit est fermé." : " ouvert : le circuit est ouvert."));
+                basculer(app.circuit, survoleBouton);
+                if (e.kind == Kind::Interrupteur) app.note(e.nom + (e.ferme ? " fermé : le circuit est fermé." : " ouvert : le circuit est ouvert."));
                 app.recalculer();
             }
         } else if (surExtremite) {
@@ -883,6 +1250,7 @@ void panneauSchema(App& app)
         const Pt maintenant = versGrille(app, souris);
         static Pt dernier;
         if (deplacementCommence && maintenant != dernier) {
+            garderEtats(app.circuit, avantDeplacement);    // la charge a pu changer pendant le geste
             app.circuit = avantDeplacement;
             dipoleDeplace = deplacer(app.circuit, dipoleAvant, maintenant.x - accroche.x, maintenant.y - accroche.y);
             app.selection = dipoleDeplace;
@@ -1031,13 +1399,30 @@ void panneauSchema(App& app)
                 e.ferme = !e.ferme;
                 app.recalculer();
             }
+            if (e.kind == Kind::Condensateur && ImGui::MenuItem("Décharger")) { e.uC = 0; app.recalculer(); }
             if (e.kind == Kind::Pile && ImGui::MenuItem("Inverser les bornes + et −")) {
                 app.memoriser();
                 std::swap(e.a, e.b);
                 app.recalculer();
             }
             if (ImGui::MenuItem("Tourner d'un quart de tour", "R")) app.tournerSelection();
-            if (ImGui::MenuItem("Retourner le dipôle")) {
+            if (nbBornes(e.kind) == 3 && ImGui::MenuItem("Passer la troisième borne de l'autre côté")) {
+                app.memoriser();
+                e.borne = e.borne == BorneMultimetre::VOhm ? BorneMultimetre::DixAmperes : BorneMultimetre::VOhm;
+                app.recalculer();
+            }
+            if (e.kind == Kind::Transistor && e.grillee && ImGui::MenuItem("Remplacer")) {
+                app.memoriser();
+                e.grillee = false;
+                app.recalculer();
+            }
+            if (nbBornes(e.kind) == 3 && ImGui::MenuItem("Échanger les deux autres bornes")) {
+                app.memoriser();
+                std::swap(e.a, e.b);             // la troisième ne bouge pas
+                e.borne = e.borne == BorneMultimetre::VOhm ? BorneMultimetre::DixAmperes : BorneMultimetre::VOhm;
+                app.recalculer();
+            }
+            if (nbBornes(e.kind) == 2 && ImGui::MenuItem("Retourner le dipôle")) {
                 app.memoriser();
                 std::swap(e.a, e.b);
                 app.recalculer();
@@ -1072,6 +1457,8 @@ void panneauSchema(App& app)
     }
 
     // ── Dipôles ──────────────────────────────────────────────────────────
+    Toile toile(dl);
+    toile.bornesSignees = app.reglages.lycee;
     const std::vector<char> secteur = surSecteur(app.circuit);
     bool aPrise = false;
     for (const Elem& e : app.circuit.elems) aPrise = aPrise || e.kind == Kind::Prise;
@@ -1086,27 +1473,28 @@ void panneauSchema(App& app)
 
         if (k == app.selection) {
             const ImVec2 n = perpendiculaire(normalise(B - A)) * (14.0f * app.zoom);
+            if (nbBornes(e.kind) == 3) {
+                const ImVec2 C = versEcran(app, troisiemeBorne(e)), m(8.0f * app.zoom, 8.0f * app.zoom);
+                dl->AddRectFilled(ImMin(ImMin(A, B), C) - m, ImMax(ImMax(A, B), C) + m, IM_COL32(20, 110, 200, 28));
+            } else
             dl->AddQuadFilled(A + n, B + n, B - n, A - n, IM_COL32(20, 110, 200, 28));
         }
         if (k == survoleDipole && k != app.selection && libre)
-            dl->AddCircle(ImVec2((A.x + B.x) / 2, (A.y + B.y) / 2), 16.0f * app.zoom, kColAide, 20, 1.5f);
+            dl->AddCircle(e.kind == Kind::Aop || e.kind == Kind::Porte ? boite(e, A, B).o : (A + B) * 0.5f, 16.0f * app.zoom, kColAide, 20, 1.5f);
 
-        dessineSymbole(dl, e, A, B, app.zoom, k == app.selection ? kColSelection : couleur);
+        dessineSymbole(&toile, e, A, B, app.zoom, k == app.selection ? kColSelection : couleur);
         dessineCourant(dl, app, e, A, B, secteur[k]);
-        if (e.kind == Kind::Moteur) dessineSensRotation(dl, app, e, vitesseMoteur(e, secteur[k]));
-        if (e.kind == Kind::Interrupteur) dessineBouton(dl, app, e);
+        if (e.kind == Kind::Moteur) dessineSensRotation(&toile, app, e, vitesseMoteur(e, secteur[k]));
+        if (e.kind == Kind::Interrupteur || e.kind == Kind::Inverseur) dessineBouton(dl, app, e);
     }
     // Les étiquettes par-dessus tout le reste, pour rester lisibles.
     for (int k = 0; k < (int)app.circuit.elems.size(); ++k)
-        dessineEtiquette(dl, etiquette(app, app.circuit.elems[k]), k == survoleValeur && libre && !app.trace);
+        dessineEtiquette(&toile, etiquette(app, app.circuit.elems[k]), app.zoom, k == survoleValeur && libre && !app.trace);
 
     // ── Nœuds ────────────────────────────────────────────────────────────
     if (app.reglages.afficherNoeuds) {
-        for (int nd = 0; nd < app.circuit.net.nbNoeuds; ++nd) {
-            if (!app.circuit.estJonction(nd)) continue;
-            const ImVec2 p = versEcran(app, app.circuit.net.position[nd]);
-            dl->AddCircleFilled(p, 5.0f * app.zoom, kColNoeud, 14);
-        }
+        const float r = electronique(app.circuit) ? 3.5f : 5.0f;
+        for (Pt p : pointsDeJonction(app.circuit)) dl->AddCircleFilled(versEcran(app, p), r * app.zoom, kColNoeud, 14);
     }
 
     // Bornes qui ne touchent rien : c'est presque toujours là qu'est l'erreur.
@@ -1139,7 +1527,7 @@ void panneauSchema(App& app)
     // Composant en main.
     if (app.enMain != Kind::COUNT && survole) {
         const Elem e = composantEnMain(app, souris);
-        dessineSymbole(dl, e, versEcran(app, e.a), versEcran(app, e.b), app.zoom, kColSelection);
+        dessineSymbole(&toile, e, versEcran(app, e.a), versEcran(app, e.b), app.zoom, kColSelection);
     }
 
     // Extrémité d'où l'on peut tirer un fil : on la montre au survol.
@@ -1152,6 +1540,18 @@ void panneauSchema(App& app)
         const Elem& e = app.circuit.elems[survoleDipole];
         std::string texte = fmtIntensite(std::fabs(e.i));
         if (e.kind != Kind::Fil) texte = fmtTension(std::fabs(e.u)) + ", " + texte;
+        if (electronique(app.circuit) && e.kind != Kind::Masse) {
+            // Là où l'on raisonne en potentiels : celui de l'endroit pointé.
+            auto pot = [&](int nd) { return fmtTension(nd >= 0 && nd < (int)app.circuit.net.potentiel.size() ? app.circuit.net.potentiel[nd] : 0.0); };
+            if (e.kind == Kind::Fil || nbBornes(e.kind) == 1)        texte = "potentiel : " + pot(e.na);
+            else if (e.kind == Kind::Aop || e.kind == Kind::Porte)   texte = "entrées : " + pot(e.na) + " et " + pot(e.nb) + ", sortie : " + pot(e.nc);
+            else if (e.kind == Kind::Non)                            texte = "entrée : " + pot(e.na) + ", sortie : " + pot(e.nb);
+            else if (e.kind == Kind::Transistor)
+                texte = "IB = " + fmtIntensite(e.ic) + ", IC = " + fmtIntensite(e.i) + ", UCE = " + fmtTension(e.u) +
+                        (e.etat == 0 ? " (bloqué)" : e.etat == 1 ? " (amplificateur)" : " (saturé)");
+            else if (e.kind == Kind::Potentiometre)                  texte = "curseur : " + pot(e.nc);
+        }
+        if (e.kind == Kind::Condensateur) texte += ", q = " + fmtCharge(std::fabs(e.valeur * e.uC));
         const ImVec2 t = ImGui::CalcTextSize(texte.c_str());
         ImVec2 p = souris + ImVec2(16, 18);
         p.x = std::min(p.x, origine.x + taille.x - t.x - 12);
@@ -1175,10 +1575,9 @@ void panneauSchema(App& app)
     // ── Bandeau de danger ────────────────────────────────────────────────
     // § 6.7 : un montage sur le secteur n'apparaît jamais sans cet avertissement.
     if (aPrise) {
-        const char* texte = "230 V : DANGER DE MORT. Simulation seulement, ne jamais reproduire à la maison.";
         const float h = ImGui::GetFontSize() + 12.0f;
         dl->AddRectFilled(origine, ImVec2(origine.x + taille.x, origine.y + h), IM_COL32(170, 30, 25, 235));
-        dl->AddText(ImVec2(origine.x + 10.0f, origine.y + 6.0f), IM_COL32(255, 255, 255, 255), texte);
+        dl->AddText(ImVec2(origine.x + 10.0f, origine.y + 6.0f), IM_COL32(255, 255, 255, 255), kDangerSecteur);
     }
 
     dl->PopClipRect();

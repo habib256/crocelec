@@ -117,6 +117,23 @@ std::string fmtResistance(double r)
     return avecPrefixe(r, "", 3) + kOhm;
 }
 
+std::string fmtCapacite(double c)
+{
+    // Jamais en millifarads : sur un condensateur, on lit « 1000 µF ».
+    if (c < 0.9999999e-6) return avecPrefixe(c, "F", 3);
+    return francise(bruteSig(c * 1e6, 3)) + " \xC2\xB5" "F";
+}
+
+std::string fmtInductance(double l)  { return avecPrefixe(l, "H", 3); }
+std::string fmtFrequence(double f)   { return avecPrefixe(f, "Hz", 3); }
+std::string fmtDureeCourte(double t) { return t < 1e-9 ? "0 s" : t < 1000.0 ? avecPrefixe(t, "s", 3) : fmtNombre(t, 4) + " s"; }
+
+std::string fmtCharge(double q)
+{
+    if (std::fabs(q) < 1e-10) return std::string(kPresqueZero) + "C";
+    return avecPrefixe(q, "C", 3);
+}
+
 std::string fmtEnergie(double joules)
 {
     if (std::fabs(joules) >= 3.6e5) // au-delà de 0,1 kWh, le kWh parle plus

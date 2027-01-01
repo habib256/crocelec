@@ -5,6 +5,7 @@
 // une icône sur le plan de travail pour poser le composant. Toutes les icônes
 // sont tracées par le code, aucune image du logiciel d'origine n'est reprise.
 #include "App.h"
+#include "Toile.h"
 
 #include "imgui_internal.h"
 
@@ -23,7 +24,7 @@ const ImU32 kEncre  = IM_COL32(20, 20, 20, 255);
 
 struct Entree {
     Kind kind;
-    int  niveau;      // 6 = 6e … 3 = 3e : première classe où le composant sert
+    int  niveau;      // 6 = 6e … 3 = 3e, 2 = lycée : première classe où le composant sert
     int  variante = 0;
 };
 
@@ -33,18 +34,21 @@ struct Famille {
     std::vector<Entree> entrees;
 };
 
-// Mêmes familles, même ordre que l'original, moins celles qui sortent du
-// programme du collège (semi-conducteurs, portes logiques, circuits intégrés).
+// Mêmes familles que l'original. Semi-conducteurs et portes logiques, hors du
+// programme du collège, n'apparaissent qu'en mode Lycée.
 const std::vector<Famille>& familles()
 {
     static const std::vector<Famille> f = {
-        {"Alimentations",                true,  {{Kind::Pile, 6}, {Kind::Prise, 3}}},
-        {"Interrupteurs",                false, {{Kind::Interrupteur, 6}, {Kind::Interrupteur, 6, 1}, {Kind::Interrupteur, 6, 2}}},
-        {"Composants d'entrée",          false, {{Kind::Fusible, 6}, {Kind::Materiau, 6}}},
-        {"Composants passifs",           true,  {{Kind::Resistance, 4}}},
-        {"Sorties électromagnétiques",   true,  {{Kind::Moteur, 5}, {Kind::Moteur, 3, 1}}},
+        {"Alimentations",                true,  {{Kind::Pile, 6}, {Kind::Prise, 3}, {Kind::Gbf, 2}, {Kind::Masse, 2}}},
+        {"Interrupteurs",                false, {{Kind::Interrupteur, 6}, {Kind::Interrupteur, 6, 1}, {Kind::Interrupteur, 6, 2}, {Kind::Inverseur, 2}}},
+        {"Composants d'entrée",          false, {{Kind::Fusible, 6}, {Kind::Materiau, 6}, {Kind::Photoresistance, 2}, {Kind::Thermistance, 2}}},
+        {"Composants passifs",           true,  {{Kind::Resistance, 4}, {Kind::Potentiometre, 2}, {Kind::Condensateur, 2}, {Kind::Bobine, 2}}},
+        {"Sorties électromagnétiques",   true,  {{Kind::Moteur, 5}, {Kind::Moteur, 3, 1}, {Kind::Buzzer, 2}}},
         {"Sorties lumineuses",           true,  {{Kind::Lampe, 6}, {Kind::Del, 5}}},
-        {"Appareils de mesure",          true,  {{Kind::Voltmetre, 4}, {Kind::Amperemetre, 4}, {Kind::Multimetre, 4}}},
+        {"Semi-conducteurs",             true,  {{Kind::Transistor, 2}, {Kind::Diode, 2}, {Kind::Aop, 2}}},
+        {"Portes logiques",              false, {{Kind::Porte, 2, 0}, {Kind::Porte, 2, 1}, {Kind::Porte, 2, 2}, {Kind::Porte, 2, 3},
+                                                 {Kind::Porte, 2, 4}, {Kind::Non, 2}, {Kind::EntreeLogique, 2}, {Kind::SortieLogique, 2}}},
+        {"Appareils de mesure",          true,  {{Kind::Voltmetre, 4}, {Kind::Amperemetre, 4}, {Kind::Multimetre, 4}, {Kind::Point, 2}}},
     };
     return f;
 }
@@ -52,7 +56,8 @@ const std::vector<Famille>& familles()
 bool visible(const App& app, const Entree& e)
 {
     // En mode simple, voltmètre et ampèremètre suffisent.
-    if (app.reglages.modeSimple && e.kind == Kind::Multimetre) return false;
+    if (app.reglages.modeSimple && !app.reglages.lycee && e.kind == Kind::Multimetre) return false;
+    if (e.niveau == 2 && !app.reglages.lycee) return false;
     // Un élève de 4e voit aussi ce qui a servi en 6e et en 5e.
     return app.reglages.niveau == 0 || e.niveau >= app.reglages.niveau;
 }
@@ -81,6 +86,9 @@ void icone(Kind kind, bool vertical, int variante = 0)
     Elem e;
     e.kind = kind;
     e.valeur2 = variante;
+    if (kind == Kind::Porte) e.valeur = variante;
+    if (kind == Kind::Potentiometre) e.valeur2 = 0.5;
+    e.calibre = 1;                     // GBF : un sinus
     e.ferme = false;
     e.ferme = fermeAuRepos(e);
     if (kind == Kind::Lampe) { e.allume = true; e.u = e.valeur = 1.0; }   // éclat normal
@@ -90,6 +98,19 @@ void icone(Kind kind, bool vertical, int variante = 0)
         B = ImVec2(c.x, c.y + demi);
         if (kind == Kind::Pile) std::swap(A, B);     // borne + en haut
     }
+    float zoom = demi / 19.0f;
+    if (kind == Kind::Aop || kind == Kind::Porte) {       // entrées à gauche, sortie à droite
+        A = vertical ? ImVec2(c.x + demi * 0.5f, c.y - demi) : ImVec2(c.x - demi, c.y - demi * 0.5f);
+        B = vertical ? ImVec2(c.x - demi * 0.5f, c.y - demi) : ImVec2(c.x - demi, c.y + demi * 0.5f);
+        zoom *= 0.6f;
+    } else if (kind == Kind::EntreeLogique) {
+        A = ImVec2(c.x + demi, c.y);
+        B = ImVec2(c.x - demi * 0.3f, c.y);
+        zoom *= 0.7f;
+    } else if (kind == Kind::Masse || kind == Kind::Point) {
+        A = ImVec2(c.x, kind == Kind::Masse ? c.y - demi * 0.5f : c.y);
+        B = ImVec2(c.x, c.y + demi);
+    }
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(ImVec2(a.x + 3, a.y + 3), ImVec2(b.x - 3, b.y - 3), true);
     if (kind == Kind::Multimetre) {        // le boîtier : son symbole serait celui du voltmètre
@@ -97,7 +118,8 @@ void icone(Kind kind, bool vertical, int variante = 0)
         dl->AddLine(A, B, kEncre, 1.6f);
         dessineMultimetre(dl, e, ImVec2(c.x - l * 0.5f, c.y - l * 0.5f * kHauteurMultimetre), l, kEncre);
     } else {
-        dessineSymbole(dl, e, A, B, demi / 19.0f, kEncre);
+        Toile toile(dl);
+        dessineSymbole(&toile, e, A, B, zoom, kEncre);
     }
     dl->PopClipRect();
 }
@@ -235,7 +257,7 @@ void barreOutils(App& app)
                 dl->AddRectFilled(ImVec2(a.x + cote * x, a.y + cote * 0.30f),
                                   ImVec2(a.x + cote * (x + 0.12f), a.y + cote * 0.70f), kEncre);
         }
-        aide(app, "Pause", "arrête ou relance le mouvement du courant.");
+        aide(app, "Pause", "arrête ou relance le temps : mouvement du courant, moteurs, charges.");
     }
     ImGui::End();
 
@@ -245,6 +267,8 @@ void barreOutils(App& app)
         for (const Entree& e : f.entrees) {
             if (!visible(app, e)) continue;
             for (bool vertical : {false, true}) {
+                // Une seule icône suffit à ceux-là : R les tourne.
+                if (vertical && (nbBornes(e.kind) == 1 || e.kind == Kind::Porte || e.kind == Kind::Non || e.kind == Kind::Aop)) continue;
                 ImGui::PushID((int)e.kind * 10 + e.variante * 2 + (vertical ? 1 : 0));
                 boutonRelief("composant", cote, app.enMain == e.kind && app.enMainVariante == e.variante && app.enMainVertical == vertical);
                 // Pris dès l'appui : on peut glisser, ou lâcher puis cliquer

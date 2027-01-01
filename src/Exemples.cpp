@@ -353,6 +353,138 @@ void installationDomestique(Circuit& c)
                           {appareil("Radiateur", 2500.0), false}});
 }
 
+// Mode Lycée : circuit RC série, d'après l'activité « dipôle RC » de Terminale.
+// K2, en dérivation sur le condensateur, le décharge d'un coup. 1 Mohm × 4 µF :
+// la constante de temps vaut 4 s, on a le temps de voir.
+void circuitRC(Circuit& c)
+{
+    c.ajouter(faire(Kind::Pile, {0, 6}, {0, 4}, 10.0, 0.0));
+    c.ajouter(faire(Kind::Fil, {0, 4}, {0, 0}));
+    c.ajouter(faire(Kind::Fil, {0, 0}, {3, 0}));
+    c.ajouter(ouvert(faire(Kind::Interrupteur, {3, 0}, {7, 0})));
+    c.ajouter(faire(Kind::Fil, {7, 0}, {11, 0}));
+    c.ajouter(faire(Kind::Condensateur, {11, 0}, {11, 4}, 4e-6));
+    c.ajouter(faire(Kind::Fil, {11, 4}, {11, 6}));
+    c.ajouter(faire(Kind::Resistance, {11, 6}, {11, 10}, 1e6));
+    c.ajouter(faire(Kind::Fil, {11, 10}, {0, 10}));
+    c.ajouter(faire(Kind::Fil, {0, 10}, {0, 6}));
+    c.ajouter(faire(Kind::Fil, {11, 0}, {16, 0}));
+    c.ajouter(ouvert(faire(Kind::Interrupteur, {16, 0}, {16, 4})));
+    c.ajouter(faire(Kind::Fil, {16, 4}, {11, 4}));
+}
+
+// C1 se charge à travers R1, puis se décharge dans la bobine : l'énergie passe
+// de l'un à l'autre. L = 1 H et C = 1000 µF donnent une période de 0,2 s.
+void circuitRLC(Circuit& c)
+{
+    c.ajouter(faire(Kind::Pile, {0, 5}, {0, 3}, 10.0, 0.0));
+    c.ajouter(faire(Kind::Fil, {0, 3}, {0, 0}));
+    c.ajouter(ouvert(faire(Kind::Interrupteur, {0, 0}, {4, 0})));
+    c.ajouter(faire(Kind::Resistance, {5, 0}, {9, 0}, 100.0));
+    c.ajouter(faire(Kind::Fil, {4, 0}, {5, 0}));
+    c.ajouter(faire(Kind::Fil, {9, 0}, {12, 0}));
+    c.ajouter(faire(Kind::Condensateur, {12, 2}, {12, 6}, 1e-3));
+    c.ajouter(faire(Kind::Fil, {12, 0}, {12, 2}));
+    c.ajouter(faire(Kind::Fil, {12, 6}, {12, 8}));
+    c.ajouter(ouvert(faire(Kind::Interrupteur, {13, 0}, {17, 0})));
+    c.ajouter(faire(Kind::Fil, {12, 0}, {13, 0}));
+    c.ajouter(faire(Kind::Fil, {17, 0}, {20, 0}));
+    c.ajouter(faire(Kind::Fil, {20, 0}, {20, 2}));
+    c.ajouter(faire(Kind::Bobine, {20, 2}, {20, 6}, 1.0, 5.0));
+    c.ajouter(faire(Kind::Fil, {20, 6}, {20, 8}));
+    c.ajouter(faire(Kind::Fil, {20, 8}, {12, 8}));
+    c.ajouter(faire(Kind::Fil, {12, 8}, {0, 8}));
+    c.ajouter(faire(Kind::Fil, {0, 8}, {0, 5}));
+}
+
+// RC = 0,1 s : à 1 Hz, tout se voit en temps réel.
+void filtreRC(Circuit& c)
+{
+    Elem g = faire(Kind::Gbf, {0, 6}, {0, 2}, 5.0, 1.0);
+    g.calibre = 1;
+    c.ajouter(g);
+    c.ajouter(faire(Kind::Fil, {0, 2}, {0, 0}));
+    c.ajouter(faire(Kind::Fil, {0, 0}, {4, 0}));
+    c.ajouter(faire(Kind::Resistance, {4, 0}, {8, 0}, 10000.0));
+    c.ajouter(faire(Kind::Fil, {8, 0}, {12, 0}));
+    c.ajouter(faire(Kind::Fil, {12, 0}, {12, 2}));
+    c.ajouter(faire(Kind::Condensateur, {12, 2}, {12, 6}, 10e-6));
+    c.ajouter(faire(Kind::Fil, {12, 6}, {12, 8}));
+    c.ajouter(faire(Kind::Fil, {12, 8}, {0, 8}));
+    c.ajouter(faire(Kind::Fil, {0, 8}, {0, 6}));
+}
+
+// Deux piles de 4,5 V, l'une derrière l'autre ou côte à côte.
+void pilesSerie(Circuit& c)
+{
+    c.ajouter(faire(Kind::Pile, {0, 8}, {0, 4}, 4.5));
+    c.ajouter(faire(Kind::Pile, {0, 4}, {0, 0}, 4.5));
+    c.ajouter(faire(Kind::Fil, {0, 0}, {10, 0}));
+    c.ajouter(faire(Kind::Fil, {10, 0}, {10, 2}));
+    c.ajouter(faire(Kind::Lampe, {10, 2}, {10, 6}, 9.0, 0.9));
+    c.ajouter(faire(Kind::Fil, {10, 6}, {10, 8}));
+    c.ajouter(faire(Kind::Fil, {10, 8}, {0, 8}));
+}
+
+void pilesDerivation(Circuit& c)
+{
+    // Un peu de résistance interne : sans elle, rien ne dirait comment le courant se partage.
+    for (int x : {0, 5}) {
+        c.ajouter(faire(Kind::Pile, {x, 6}, {x, 2}, 4.5, 0.1));
+        c.ajouter(faire(Kind::Fil, {x, 2}, {x, 0}));
+        c.ajouter(faire(Kind::Fil, {x, 6}, {x, 8}));
+    }
+    c.ajouter(faire(Kind::Fil, {0, 0}, {12, 0}));
+    c.ajouter(faire(Kind::Fil, {12, 0}, {12, 2}));
+    c.ajouter(faire(Kind::Lampe, {12, 2}, {12, 6}, 6.0, 0.6));
+    c.ajouter(faire(Kind::Fil, {12, 6}, {12, 8}));
+    c.ajouter(faire(Kind::Fil, {12, 8}, {0, 8}));
+}
+
+// Une lampe commandée de deux endroits, comme dans un couloir.
+void vaEtVient(Circuit& c)
+{
+    c.ajouter(faire(Kind::Pile, {0, 7}, {0, 3}, 6.0));
+    c.ajouter(faire(Kind::Fil, {0, 3}, {0, 0}));
+    c.ajouter(faire(Kind::Fil, {0, 0}, {2, 0}));
+    c.ajouter(faire(Kind::Inverseur, {2, 0}, {6, 0}));
+    Elem k = ouvert(faire(Kind::Inverseur, {16, 0}, {12, 0}));
+    k.borne = BorneMultimetre::DixAmperes;           // ses deux positions du même côté que l'autre
+    c.ajouter(k);
+    c.ajouter(faire(Kind::Fil, {6, 0}, {12, 0}));
+    c.ajouter(faire(Kind::Fil, {6, -2}, {12, -2}));
+    c.ajouter(faire(Kind::Fil, {16, 0}, {18, 0}));
+    c.ajouter(faire(Kind::Fil, {18, 0}, {18, 3}));
+    c.ajouter(faire(Kind::Lampe, {18, 3}, {18, 7}, 6.0, 0.6));
+    c.ajouter(faire(Kind::Fil, {18, 7}, {18, 10}));
+    c.ajouter(faire(Kind::Fil, {18, 10}, {0, 10}));
+    c.ajouter(faire(Kind::Fil, {0, 10}, {0, 7}));
+}
+
+// Deux inverseurs couplés croisent les fils du moteur.
+void inversionMoteur(Circuit& c)
+{
+    c.ajouter(faire(Kind::Pile, {0, 7}, {0, 3}, 6.0));
+    c.ajouter(faire(Kind::Fil, {0, 3}, {0, 0}));
+    c.ajouter(faire(Kind::Fil, {0, 0}, {10, 0}));
+    c.ajouter(faire(Kind::Fil, {0, 7}, {0, 10}));
+    c.ajouter(faire(Kind::Fil, {0, 10}, {10, 10}));
+    // K1 : b au + en y = 0, c au − ; K2 : b au − en y = 10, c au +.
+    Elem k1 = faire(Kind::Inverseur, {14, 0}, {10, 0}, 1), k2 = faire(Kind::Inverseur, {14, 10}, {10, 10}, 1);
+    k2.borne = BorneMultimetre::DixAmperes;
+    c.ajouter(k1);
+    c.ajouter(k2);
+    c.ajouter(faire(Kind::Fil, {10, 2}, {5, 2}));
+    c.ajouter(faire(Kind::Fil, {5, 2}, {5, 10}));
+    c.ajouter(faire(Kind::Fil, {10, 8}, {8, 8}));
+    c.ajouter(faire(Kind::Fil, {8, 8}, {8, 0}));
+    c.ajouter(faire(Kind::Fil, {14, 0}, {18, 0}));
+    c.ajouter(faire(Kind::Fil, {18, 0}, {18, 3}));
+    c.ajouter(faire(Kind::Moteur, {18, 3}, {18, 7}, 20.0));
+    c.ajouter(faire(Kind::Fil, {18, 7}, {18, 10}));
+    c.ajouter(faire(Kind::Fil, {18, 10}, {14, 10}));
+}
+
 const std::vector<Exemple> kExemples = {
     {"Circuit simple : pile, interrupteur, lampe", "5e ch.7 — Le circuit électrique simple",
      "Interrupteur fermé : la lampe s'allume. Ouvert : plus rien ne circule.", circuitSimple},
@@ -420,10 +552,59 @@ const std::vector<Exemple> kExemples = {
      "Chaque appareil reçoit 230 V. Les intensités s'ajoutent : 0,26 + 2 + 5 = 7,26 A pour un "
      "disjoncteur de 16 A. Ferme le radiateur (10,9 A) : 18,1 A, le disjoncteur déclenche.",
      installationDomestique},
+
+    {"Deux piles en série", "Lycée — Générateurs et commutation",
+     "Les tensions s'ajoutent : 4,5 + 4,5 = 9 V aux bornes de la lampe.", pilesSerie, nullptr,
+     "Retourne une des deux piles : que devient la lampe ?"},
+
+    {"Deux piles en dérivation", "Lycée — Générateurs et commutation",
+     "La tension reste proche de 4,5 V, et chaque pile ne fournit que la moitié du courant.", pilesDerivation},
+
+    {"Va-et-vient : une lampe, deux commandes", "Lycée — Générateurs et commutation",
+     "Chaque inverseur change l'état de la lampe, quelle que soit la position de l'autre.", vaEtVient},
+
+    {"Inverser le sens d'un moteur", "Lycée — Générateurs et commutation",
+     "K1 et K2 sont couplés : un clic sur l'un bascule les deux et le moteur repart dans l'autre sens.", inversionMoteur},
+
+    {"Circuit RC : charge et décharge d'un condensateur", "Lycée — Dipôle RC et constante de temps",
+     "Ferme K1 : la charge du condensateur monte dans le panneau Courbe. Suis ensuite les étapes.",
+     circuitRC, "Courbe",
+     "1. Charge. Note la tension de la pile, R1 et C1. Ferme K1. Qu'observes-tu ? Lis la charge maximale sur la courbe.\n"
+     "2. q = C x U. Calcule la charge maximale et compare. Règle C1 sur 10 µF (un condensateur neuf, donc déchargé, "
+     "le remplace) : quelle est la nouvelle charge maximale ? Vérifie par le calcul.\n"
+     "3. Rôle de R. Remets C1 à 4 µF, règle R1 sur 5 Mohm et clique « Recommencer ». Qu'est-ce qui change, et qu'est-ce qui ne change pas ?\n"
+     "4. Décharge. Remets R1 à 1 Mohm et recommence. Une fois C1 chargé, ouvre K1, règle la pile sur 0 V et referme K1. "
+     "Combien de temps faut-il pour atteindre 63 % de la charge maximale ? Et pour redescendre à 37 % ?\n"
+     "5. Tangente. Clique la courbe au tout début de la charge : la tangente se trace. À quel instant coupe-t-elle la charge maximale ? "
+     "Fais de même au début de la décharge, avec l'axe du temps. Compare ces durées au produit R x C. Conclus.\n"
+     "À savoir : K2 décharge C1 d'un coup. Un voltmètre (10 Mohm) branché sur C1 laisse passer un peu de courant : "
+     "la tension plafonne alors à 9,09 V au lieu de 10 V."},
+
+    {"Circuit RLC : décharge oscillante", "Lycée — Circuits RC, RL et RLC",
+     "Ferme K1 pour charger C1, rouvre-le, puis ferme K2 : C1 se décharge dans la bobine B1 et la tension oscille.",
+     circuitRLC, "Courbe",
+     "1. Mesure la durée d'une oscillation sur la courbe.\n"
+     "2. Compare-la à la période propre : 2 x 3,14 x racine carrée de (L x C).\n"
+     "3. Augmente la résistance de B1 et recommence : que deviennent les oscillations ?", 0.1},
+
+    {"Filtre RC et GBF", "Lycée — Circuits RC, RL et RLC",
+     "La courbe rouge est la tension du condensateur, la bleue celle du générateur.",
+     filtreRC, "Courbe",
+     "1. Compare l'amplitude des deux courbes et leur décalage.\n"
+     "2. Règle la fréquence du GBF sur 0,1 Hz, puis sur 10 Hz. Quels signaux ce circuit laisse-t-il passer ?\n"
+     "3. Choisis le signal carré à 1 Hz : tu retrouves les charges et décharges du circuit RC."},
 };
 
 } // namespace
 
-const std::vector<Exemple>& exemples() { return kExemples; }
+const std::vector<Exemple>& exemples()
+{
+    static const std::vector<Exemple> tous = [] {
+        std::vector<Exemple> v = kExemples;
+        v.insert(v.end(), exemplesMpi().begin(), exemplesMpi().end());
+        return v;
+    }();
+    return tous;
+}
 
 } // namespace croc

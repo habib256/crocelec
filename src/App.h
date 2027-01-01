@@ -11,6 +11,7 @@
 #include "Solver.h"
 
 #include "imgui.h"
+#include "imgui_internal.h"   // ImRect
 
 #include <deque>
 #include <string>
@@ -41,7 +42,8 @@ struct Reglages {
     bool animerCourant   = true;
     bool sensElectrons   = false;  // false = sens conventionnel (+ vers −)
     bool vuePaillasse    = false;  // réservé au lot V1 (bascule schéma/paillasse)
-    int  niveau          = 0;      // filtre de la barre de composants : 6, 5, 4, 3, ou 0 pour tout
+    int  niveau          = 0;      // filtre de la barre de composants : 6, 5, 4, 3, 2 (lycée), ou 0 pour tout
+    bool lycee           = false;  // condensateur, bobine, GBF et panneau Courbe, masqués au collège
 };
 
 // Une ligne du tableau de relevés : ce que l'élève recopierait sur son cahier
@@ -50,6 +52,15 @@ struct Releve {
     std::string dipole;
     double u = 0, i = 0, r = 0, p = 0;
 };
+
+// Un point de la courbe du temps (mode Lycée).
+struct PointCourbe {
+    double t = 0;
+    double q = 0, u = 0, i = 0;    // dipôle étudié : charge, tension, intensité
+    double g = 0;                  // tension du générateur
+    bool   rupture = false;        // on vient de toucher au montage : la courbe peut changer de pente
+};
+enum class Grandeur { Charge, Tension, Intensite };
 
 struct App {
     Circuit    circuit;
@@ -104,6 +115,34 @@ struct App {
     double compteurSecondes = 0.0;    // temps simulé, pas le temps réel
     double acceleration     = 60.0;   // 1 s à l'écran = 1 min au compteur
 
+    // Courbe en fonction du temps (Courbe.cpp, mode Lycée).
+    std::vector<PointCourbe> courbe;
+    std::string dipoleCourbe;            // nom du dipôle étudié ("" : choisi tout seul)
+    Grandeur grandeur       = Grandeur::Charge;
+    bool   courbeGenerateur = false;     // tracer aussi la tension du générateur
+    double vitesseTemps     = 1.0;       // 0,01 : cent fois ralenti
+    double tempsCourbe      = 0.0;
+    double picCondensateur  = 0.0, picBobine = 0.0;   // plus grands i et u rencontrés : repère du régime permanent
+    double signeCourbe      = 0.0;
+    bool   tangente         = false;
+    double tangenteT        = 0.0;
+    bool   transitoire      = false;     // quelque chose évolue : l'image doit être redessinée
+    int    tropRapide       = 0;         // images de suite où le calcul a peiné à suivre
+
+    // Panneaux Oscilloscope et Tracé (Labo.cpp, mode Lycée). Une grandeur s'écrit
+    // « U(V1) », « IC(T1) »… ; une voie d'oscilloscope est le nom d'un composant.
+    std::string voieA, voieB;
+    double sensA = 2.0, sensB = 2.0;     // volts par division
+    double balayage = 1e-3;              // secondes par division
+    bool   numerique = false;            // ne montrer que les points échantillonnés
+    int    nbPoints = 192;
+    std::string axeX, axeY;
+    std::vector<std::pair<double, double>> trace_xy;
+
+    // Export du schéma en image.
+    bool   masquerMesures    = false;    // vrai pendant l'export d'une évaluation
+    bool   exportSansCouleur = false;
+
     std::deque<std::string> journal;
     std::vector<Elem>       pressePapier;
     std::vector<Circuit>    historique;   // pile d'annulation
@@ -121,6 +160,13 @@ struct App {
     void relever();            // fige une ligne de mesures sur ce récepteur
     void avancerCompteur(double dtReel);
     void tournerMoteurs(double dtReel);
+    void avancerTemps(double dtReel);  // condensateurs, bobines, GBF, et leur courbe
+    void noterCourbe(double dt);       // dt = 0 : le montage vient de changer
+    void effacerCourbe();
+    void recommencer();                // tout décharger et reprendre à t = 0
+    int  indiceCourbe() const;         // dipôle étudié (-1 : aucun)
+    void reglerAxes(const std::string& axes);   // d'après Exemple::axes
+    void montageOuvert();              // après l'ouverture d'un fichier ou d'un exemple
     void prendre(Kind k, bool vertical, int variante = 0);
     void lacher();             // repose le composant en main, abandonne le fil
     void nouveau();
@@ -136,7 +182,15 @@ struct App {
 void barreOutils(App& app);
 void barreEtat(App& app);
 void dessineCrocodile(ImDrawList* dl, ImVec2 centre, float rayon, bool mord);
-void dessineSymbole(ImDrawList* dl, const Elem& e, ImVec2 A, ImVec2 B, float zoom, ImU32 col);
+struct Toile;
+void dessineSymbole(Toile* dl, const Elem& e, ImVec2 A, ImVec2 B, float zoom, ImU32 col);
+
+// Export (Export.cpp, Schematic.cpp)
+inline constexpr const char* kDangerSecteur = "230 V : DANGER DE MORT. Simulation seulement, ne jamais reproduire à la maison.";
+std::string schemaSvg(App& app);                // contenu du fichier
+std::string schemaPng(App& app);
+ImRect etendueMontage(const App& app);          // place occupée, étiquettes comprises
+void dessineMontage(Toile& t, const App& app);
 
 // Multimètre (Multimetre.cpp) : dessiné comme le vrai, `coin` en haut à gauche.
 // Sert au voltmètre, à l'ampèremètre et au multimètre.
@@ -158,5 +212,8 @@ void panneauMultimetre(App& app);
 void panneauReleves(App& app);
 void panneauGraphique(App& app);
 void panneauEnergie(App& app);
+void panneauCourbe(App& app);
+void panneauOscilloscope(App& app);
+void panneauTrace(App& app);
 
 } // namespace croc

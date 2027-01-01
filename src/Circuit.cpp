@@ -1,6 +1,7 @@
 #include "Circuit.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <map>
@@ -24,6 +25,23 @@ const char* nomKind(Kind k)
     case Kind::Prise:        return "Prise secteur";
     case Kind::Fusible:      return "Fusible";
     case Kind::Materiau:     return "Matériau test";
+    case Kind::Condensateur: return "Condensateur";
+    case Kind::Bobine:       return "Bobine";
+    case Kind::Gbf:          return "GBF";
+    case Kind::Potentiometre: return "Potentiomètre";
+    case Kind::Inverseur: return "Inverseur";
+    case Kind::Diode: return "Diode";
+    case Kind::Thermistance: return "Thermistance (CTN)";
+    case Kind::Photoresistance: return "Photorésistance";
+    case Kind::Buzzer: return "Buzzer";
+    case Kind::Transistor: return "Transistor NPN";
+    case Kind::Aop: return "Ampli. opérationnel";
+    case Kind::Porte: return "Porte logique";
+    case Kind::Non: return "Porte NON";
+    case Kind::Masse: return "Masse";
+    case Kind::EntreeLogique: return "Entrée logique";
+    case Kind::SortieLogique: return "Sortie logique";
+    case Kind::Point: return "Point nommé";
     default:                 return "?";
     }
 }
@@ -44,6 +62,23 @@ const char* prefixeKind(Kind k)
     case Kind::Prise:        return "S";
     case Kind::Fusible:      return "F";
     case Kind::Materiau:     return "T";
+    case Kind::Condensateur: return "C";
+    case Kind::Bobine:       return "B";    // L est pris par les lampes
+    case Kind::Gbf:          return "GBF";
+    case Kind::Potentiometre: return "P";
+    case Kind::Inverseur: return "K";
+    case Kind::Diode: return "D";
+    case Kind::Thermistance: return "CTN";
+    case Kind::Photoresistance: return "LDR";
+    case Kind::Buzzer: return "BZ";
+    case Kind::Transistor: return "T";
+    case Kind::Aop: return "AO";
+    case Kind::Porte: return "U";
+    case Kind::Non: return "N";
+    case Kind::Masse: return "M";
+    case Kind::EntreeLogique: return "E";
+    case Kind::SortieLogique: return "S";
+    case Kind::Point: return "";
     default:                 return "X";
     }
 }
@@ -64,6 +99,23 @@ const char* aideKind(Kind k)
     case Kind::Prise:        return "Prise du secteur, 230 V : DANGER DE MORT. Son disjoncteur coupe tout en cas de surintensité.";
     case Kind::Fusible:      return "Protège le circuit : il fond et ouvre la boucle si l'intensité dépasse sa valeur.";
     case Kind::Materiau:     return "Objet placé entre deux pinces : la lampe dit s'il est conducteur ou isolant.";
+    case Kind::Condensateur: return "Deux armatures séparées par un isolant : il stocke une charge q = C x U.";
+    case Kind::Bobine:       return "Fil enroulé, d'inductance L : elle s'oppose aux variations de l'intensité.";
+    case Kind::Gbf:          return "Générateur basse fréquence : sa tension varie en sinus, en carré ou en triangle.";
+    case Kind::Potentiometre: return "Résistance réglable à trois bornes : son curseur prélève une partie de la tension.";
+    case Kind::Inverseur: return "Relie sa borne commune à l'une ou à l'autre de ses deux positions.";
+    case Kind::Diode: return "Le courant ne passe que dans un sens, au-delà de la tension de seuil.";
+    case Kind::Thermistance: return "Sa résistance diminue quand la température augmente.";
+    case Kind::Photoresistance: return "Sa résistance diminue quand on l'éclaire.";
+    case Kind::Buzzer: return "Sonne quand il reçoit au moins 2 V. Il sert d'alarme.";
+    case Kind::Transistor: return "Un petit courant dans la base B commande un courant bien plus grand du collecteur C vers l'émetteur E.";
+    case Kind::Aop: return "Amplifie l'écart entre ses entrées + et −. Son alimentation n'est pas dessinée.";
+    case Kind::Porte: return "Sa sortie vaut 0 ou 1 (0 ou 5 V) selon ses deux entrées. Son alimentation n'est pas dessinée.";
+    case Kind::Non: return "Sa sortie est le contraire de son entrée.";
+    case Kind::Masse: return "Le 0 V du montage. Toutes les masses sont reliées entre elles.";
+    case Kind::EntreeLogique: return "Fournit 0 ou 1 (0 ou 5 V). Clique son bouton pour changer.";
+    case Kind::SortieLogique: return "Témoin : allumé à 1, éteint à 0.";
+    case Kind::Point: return "Donne un nom à un endroit du montage, pour en suivre le potentiel.";
     default:                 return "";
     }
 }
@@ -73,6 +125,7 @@ const char* nomComposant(Kind k, int variante)
     if (k == Kind::Interrupteur && variante == 1) return "Poussoir";
     if (k == Kind::Interrupteur && variante == 2) return "Poussoir à ouverture";
     if (k == Kind::Moteur) return variante == 1 ? "Moteur secteur" : "Moteur continu";
+    if (k == Kind::Porte) return nomPorte(variante);
     return nomKind(k);
 }
 
@@ -82,6 +135,12 @@ const char* aideComposant(Kind k, int variante)
     if (k == Kind::Interrupteur && variante == 2) return "Le courant est coupé tant qu'on appuie sur son bouton, comme la lampe du réfrigérateur.";
     if (k == Kind::Moteur) return variante == 1 ? "Moteur de ventilateur ou de perceuse : il lui faut le courant alternatif du secteur."
                                                 : "Petit moteur à brancher sur une pile. Inverser la pile inverse son sens.";
+    if (k == Kind::Porte) {
+        static const char* aides[] = {"Sortie à 1 si les deux entrées sont à 1.", "Sortie à 0 seulement si les deux entrées sont à 1.",
+                                      "Sortie à 1 si une entrée au moins est à 1.", "Sortie à 1 seulement si les deux entrées sont à 0.",
+                                      "Sortie à 1 si les deux entrées sont différentes."};
+        return aides[variante >= 0 && variante < nbPortes() ? variante : 0];
+    }
     return aideKind(k);
 }
 
@@ -122,10 +181,65 @@ double resistanceMateriau(int index)
     return kMateriaux[index].resistance;
 }
 
+int nbPortes() { return 5; }
+
+const char* nomPorte(int f)
+{
+    static const char* noms[] = {"ET", "NON-ET", "OU", "NON-OU", "OU exclusif"};
+    return noms[f >= 0 && f < nbPortes() ? f : 0];
+}
+
+bool calculPorte(int f, bool e1, bool e2)
+{
+    switch (f) {
+    case 1:  return !(e1 && e2);
+    case 2:  return e1 || e2;
+    case 3:  return !(e1 || e2);
+    case 4:  return e1 != e2;
+    default: return e1 && e2;
+    }
+}
+
+double resistanceCapteur(const Elem& e)
+{
+    const double r = std::max(e.valeur, 1e-3);
+    if (e.kind == Kind::Thermistance)      // loi usuelle des CTN, B = 3950 K
+        return r * std::exp(3950.0 * (1.0 / (e.valeur2 + 273.15) - 1.0 / 298.15));
+    // De la pleine lumière à l'obscurité complète (1 Mohm), régulièrement en échelle logarithmique.
+    const double noir = std::max(1e6, r);
+    return r * std::pow(noir / r, 1.0 - std::clamp(e.valeur2, 0.0, 100.0) / 100.0);
+}
+
+double seuilDiode(const Elem& e) { return std::max(0.05, e.valeur - 0.002 * (e.calibre - 20.0)); }
+
+Pt troisiemeBorne(const Elem& e)
+{
+    auto signe = [](int v) { return (v > 0) - (v < 0); };
+    const int dx = signe(e.b.x - e.a.x), dy = signe(e.b.y - e.a.y);
+    Pt n{dy, -dx};                                   // a en haut, b en bas : vers la droite
+    if (e.kind == Kind::Transistor) n = Pt{-n.x, -n.y};   // la base à gauche
+    if (e.borne == BorneMultimetre::DixAmperes) n = Pt{-n.x, -n.y};
+    if (e.kind == Kind::Inverseur) return Pt{e.b.x + 2 * n.x, e.b.y + 2 * n.y};
+    const int loin = (e.kind == Kind::Aop || e.kind == Kind::Porte) ? 4 : 2;
+    return Pt{(e.a.x + e.b.x) / 2 + loin * n.x, (e.a.y + e.b.y) / 2 + loin * n.y};
+}
+
+std::vector<Pt> bornes(const Elem& e)
+{
+    const int n = nbBornes(e.kind);
+    if (n == 1) return {e.a};
+    if (n == 2) return {e.a, e.b};
+    return {e.a, e.b, troisiemeBorne(e)};
+}
+
 bool estConducteur(int index) { return resistanceMateriau(index) < 1e6; }
 
 void tourner(Elem& e)
 {
+    if (nbBornes(e.kind) == 1) {         // autour de sa borne, qui reste branchée
+        e.b = Pt{e.a.x - (e.b.y - e.a.y), e.a.y + (e.b.x - e.a.x)};
+        return;
+    }
     // Coordonnées doublées : le milieu d'un dipôle tombe souvent entre deux
     // points de grille. On tourne autour de ce milieu exact, (x, y) → (−y, x).
     const int cx2 = e.a.x + e.b.x, cy2 = e.a.y + e.b.y;
@@ -183,6 +297,10 @@ void Circuit::vider()
 std::string Circuit::nomDisponible(Kind k) const
 {
     const std::string pref = prefixeKind(k);
+    if (k == Kind::Point)                            // A, B, C… comme dans un énoncé
+        for (char lettre = 'A'; lettre <= 'Z'; ++lettre)
+            if (std::none_of(elems.begin(), elems.end(), [&](const Elem& e) { return e.nom == std::string(1, lettre); }))
+                return std::string(1, lettre);
     for (int n = 1; n < 1000; ++n) {
         std::string candidat = pref + std::to_string(n);
         bool pris = false;
@@ -217,7 +335,7 @@ void Circuit::construireNetlist()
         return id;
     };
 
-    for (Elem& e : elems) { idPoint(e.a); idPoint(e.b); }
+    for (const Elem& e : elems) for (Pt p : bornes(e)) idPoint(p);
 
     std::vector<int> parent(points.size());
     std::iota(parent.begin(), parent.end(), 0);
@@ -236,6 +354,14 @@ void Circuit::construireNetlist()
     // négligeable) — c'est ce qui permet d'afficher le courant qui le traverse.
     for (const Elem& e : elems)
         if (e.kind == Kind::Fil) unir(idPoint(e.a), idPoint(e.b));
+
+    // Toutes les masses sont le même 0 V, sans fil entre elles.
+    const Elem* masse = nullptr;
+    for (const Elem& e : elems) {
+        if (e.kind != Kind::Masse) continue;
+        if (masse) unir(idPoint(masse->a), idPoint(e.a));
+        else       masse = &e;
+    }
 
     // Jonction en T : une extrémité posée AU MILIEU d'un fil est reliée à ce
     // fil. Sans cela, un élève qui branche une dérivation sur un fil déjà
@@ -272,23 +398,25 @@ void Circuit::construireNetlist()
 
     for (Elem& e : elems) {
         e.na = numero[trouver(idPoint(e.a))];
-        e.nb = numero[trouver(idPoint(e.b))];
-        net.degreTotal[e.na]++;
-        net.degreTotal[e.nb]++;
-        if (e.kind != Kind::Fil) {
-            net.degre[e.na]++;
-            net.degre[e.nb]++;
+        const int n = nbBornes(e.kind);
+        e.nb = n > 1 ? numero[trouver(idPoint(e.b))] : e.na;
+        e.nc = n > 2 ? numero[trouver(idPoint(troisiemeBorne(e)))] : -1;
+        for (int nd : {e.na, n > 1 ? e.nb : -1, e.nc}) {
+            if (nd < 0) continue;
+            net.degreTotal[nd]++;
+            if (e.kind != Kind::Fil && n > 1) net.degre[nd]++;
         }
     }
+    if (masse) net.masse = masse->na;
+    for (const Elem& e : elems)
+        if (net.masse < 0 && estGenerateur(e.kind)) net.masse = e.na;
 
     // Le point représentatif d'un nœud sert au dessin : on préfère un point
     // où plusieurs fils se rejoignent réellement, sinon la pastille de nœud
     // apparaît à un endroit où l'élève ne voit aucune jonction.
     std::map<std::pair<int, int>, int> compteParPoint;
-    for (const Elem& e : elems) {
-        compteParPoint[{e.a.x, e.a.y}]++;
-        compteParPoint[{e.b.x, e.b.y}]++;
-    }
+    for (const Elem& e : elems)
+        for (Pt p : bornes(e)) compteParPoint[{p.x, p.y}]++;
     std::vector<int> meilleur(net.nbNoeuds, 0);
     for (const auto& kv : indexDuPoint) {
         int n = numero[trouver(kv.second)];
@@ -422,8 +550,8 @@ bool auMilieuDUnFil(const Circuit& c, Pt p, int sauf = -1)
 bool porteUneJonction(const Circuit& c, const Elem& fil, int sauf)
 {
     for (int k = 0; k < (int)c.elems.size(); ++k)
-        if (k != sauf && (dansLeSegment(c.elems[k].a, fil.a, fil.b) || dansLeSegment(c.elems[k].b, fil.a, fil.b)))
-            return true;
+        if (k != sauf)
+            for (Pt p : bornes(c.elems[k])) if (dansLeSegment(p, fil.a, fil.b)) return true;
     return false;
 }
 
@@ -431,7 +559,8 @@ std::vector<int> branchesEn(const Circuit& c, Pt p, int sauf1, int sauf2 = -1)
 {
     std::vector<int> v;
     for (int k = 0; k < (int)c.elems.size(); ++k)
-        if (k != sauf1 && k != sauf2 && (c.elems[k].a == p || c.elems[k].b == p)) v.push_back(k);
+        if (k != sauf1 && k != sauf2)
+            for (Pt q : bornes(c.elems[k])) if (q == p) { v.push_back(k); break; }
     return v;
 }
 
@@ -471,7 +600,8 @@ void suivre(Circuit& c, int index, Pt avant, Pt apres)
     // Au coude suivant, un seul fil perpendiculaire : on fait coulisser le
     // coude, le montage garde sa forme rectangulaire.
     const std::vector<int> w = branchesEn(c, loin, v[0], index);
-    const bool moiAussi = (c.elems[index].a == loin || c.elems[index].b == loin);
+    const std::vector<Pt> miennes = bornes(c.elems[index]);
+    const bool moiAussi = std::find(miennes.begin(), miennes.end(), loin) != miennes.end();
     if (w.size() == 1 && !moiAussi && c.elems[w[0]].kind == Kind::Fil && !auMilieuDUnFil(c, loin, index) &&
         !porteUneJonction(c, c.elems[w[0]], index)) {
         Elem& suite = c.elems[w[0]];
@@ -494,12 +624,9 @@ void suivre(Circuit& c, int index, Pt avant, Pt apres)
 int deplacer(Circuit& c, int index, int dx, int dy)
 {
     if (index < 0 || index >= (int)c.elems.size() || (dx == 0 && dy == 0)) return index;
-    const Pt a = c.elems[index].a, b = c.elems[index].b;
-    const Pt a2{a.x + dx, a.y + dy}, b2{b.x + dx, b.y + dy};
-    c.elems[index].a = a2;
-    c.elems[index].b = b2;
-    suivre(c, index, a, a2);
-    suivre(c, index, b, b2);
+    const std::vector<Pt> avant = bornes(c.elems[index]);
+    for (Pt* p : {&c.elems[index].a, &c.elems[index].b}) { p->x += dx; p->y += dy; }
+    for (Pt p : avant) suivre(c, index, p, Pt{p.x + dx, p.y + dy});
     // Les fils réduits à un point ont fini leur travail.
     for (int k = (int)c.elems.size() - 1; k >= 0; --k) {
         const Elem& e = c.elems[k];
@@ -513,7 +640,7 @@ int deplacer(Circuit& c, int index, int dx, int dy)
 
 int poser(Circuit& c, const Elem& e)
 {
-    if (e.kind != Kind::Fil) {
+    if (e.kind != Kind::Fil && nbBornes(e.kind) == 2) {
         for (int k = 0; k < (int)c.elems.size(); ++k) {
             const Elem fil = c.elems[k];
             if (fil.kind != Kind::Fil) continue;
@@ -521,7 +648,7 @@ int poser(Circuit& c, const Elem& e)
             if (!dessus(e.a) || !dessus(e.b)) continue;
             bool gene = false;      // une branche part du morceau à retirer
             for (const Elem& autre : c.elems)
-                if (dansLeSegment(autre.a, e.a, e.b) || dansLeSegment(autre.b, e.a, e.b)) gene = true;
+                for (Pt p : bornes(autre)) if (dansLeSegment(p, e.a, e.b)) gene = true;
             if (gene) continue;
             auto d2 = [&](Pt p) { return (p.x - fil.a.x) * (p.x - fil.a.x) + (p.y - fil.a.y) * (p.y - fil.a.y); };
             const Pt pres = d2(e.a) < d2(e.b) ? e.a : e.b, loin = d2(e.a) < d2(e.b) ? e.b : e.a;
@@ -538,9 +665,68 @@ std::vector<Pt> extremitesLibres(const Circuit& c)
 {
     std::vector<Pt> v;
     for (int k = 0; k < (int)c.elems.size(); ++k)
-        for (Pt p : {c.elems[k].a, c.elems[k].b})
-            if (branchesEn(c, p, k).empty() && !auMilieuDUnFil(c, p)) v.push_back(p);
+        for (Pt p : bornes(c.elems[k]))
+            // Une sortie ou une position d'inverseur inutilisée n'est pas un oubli.
+            if (nbBornes(c.elems[k].kind) == 3 && p != c.elems[k].a && p != c.elems[k].b && c.elems[k].kind != Kind::Transistor) continue;
+            else if (branchesEn(c, p, k).empty() && !auMilieuDUnFil(c, p)) v.push_back(p);
     return v;
+}
+
+bool dependDuTemps(const Circuit& c)
+{
+    return std::any_of(c.elems.begin(), c.elems.end(), [](const Elem& e) { return estDynamique(e.kind); });
+}
+
+bool electronique(const Circuit& c)
+{
+    return std::any_of(c.elems.begin(), c.elems.end(), [](const Elem& e) { return estElectronique(e.kind) && e.kind != Kind::Point; });
+}
+
+std::vector<Pt> pointsDeJonction(const Circuit& c)
+{
+    // En électronique, beaucoup de fils se croisent sans se toucher : chaque contact
+    // est marqué. Ailleurs, un seul point par nœud, pour que l'élève puisse les
+    // compter, et là où trois conducteurs se rejoignent vraiment.
+    const bool tous = electronique(c);
+    std::vector<Pt> v;
+    std::vector<char> marque(c.net.nbNoeuds, 0);
+    for (const Elem& e : c.elems)
+        for (Pt p : bornes(e)) {
+            if (std::find(v.begin(), v.end(), p) != v.end()) continue;
+            int n = 0;
+            for (const Elem& x : c.elems) {
+                if (x.kind == Kind::Point) continue;
+                for (Pt q : bornes(x)) n += (q == p);
+                if (x.kind == Kind::Fil && dansLeSegment(p, x.a, x.b)) n += 2;
+            }
+            if (n < 3) continue;
+            const int nd = p == e.a ? e.na : p == e.b && nbBornes(e.kind) > 1 ? e.nb : e.nc;
+            if (!tous) {
+                if (nd < 0 || nd >= c.net.nbNoeuds || !c.estJonction(nd) || marque[nd]) continue;
+                marque[nd] = 1;
+            }
+            v.push_back(p);
+        }
+    if (!tous)
+        for (int n = 0; n < c.net.nbNoeuds; ++n) if (c.estJonction(n) && !marque[n]) v.push_back(c.net.position[n]);
+    return v;
+}
+
+void basculer(Circuit& c, int index)
+{
+    const bool ferme = !c.elems[index].ferme;
+    const bool couple = c.elems[index].kind == Kind::Inverseur && c.elems[index].valeur > 0.5;
+    for (int k = 0; k < (int)c.elems.size(); ++k)
+        if (k == index || (couple && c.elems[k].kind == Kind::Inverseur && c.elems[k].valeur > 0.5)) c.elems[k].ferme = ferme;
+}
+
+void garderEtats(const Circuit& avant, Circuit& apres)
+{
+    for (Elem& e : apres.elems) {
+        if (!estDynamique(e.kind) && !estElectronique(e.kind)) continue;
+        for (const Elem& x : avant.elems)
+            if (x.kind == e.kind && x.nom == e.nom) { e.uC = x.uC; e.iL = x.iL; e.phase = x.phase; e.etat = x.etat; }
+    }
 }
 
 bool enSerieAvecUnRecepteur(const Circuit& c, int index)
@@ -583,7 +769,10 @@ std::vector<char> surSecteur(const Circuit& c)
         return x;
     };
     for (const Elem& e : c.elems)
-        if (e.na >= 0 && e.nb >= 0) ilot[racine(e.na)] = racine(e.nb);
+        if (e.na >= 0 && e.nb >= 0) {
+            ilot[racine(e.na)] = racine(e.nb);
+            if (e.nc >= 0) ilot[racine(e.nc)] = racine(e.nb);
+        }
     std::vector<char> prise(nb, 0), pile(nb, 0), rendu;
     for (const Elem& e : c.elems) {
         if (e.na < 0) continue;

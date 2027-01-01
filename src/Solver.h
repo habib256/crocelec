@@ -1,4 +1,6 @@
-// Solver.h — analyse nodale modifiée (MNA) en régime continu.
+// Solver.h — analyse nodale modifiée (MNA) en régime continu, et pas à pas dans
+// le temps quand le montage contient un condensateur,
+// une bobine ou un GBF.
 //
 // Taille du problème : (nœuds − 1) + (piles idéales). Une trentaine de dipôles
 // donne une matrice d'une vingtaine de lignes — résolue par élimination de
@@ -22,15 +24,25 @@ struct Diagnostic {
     bool boucleFermee  = false;  // un courant circule quelque part
     bool courtCircuit  = false;  // une pile débite au-delà du raisonnable
     bool singulier     = false;  // montage que le solveur ne sait pas résoudre
+    bool instable      = false;  // bouclage logique sans état stable
     int  iterations    = 0;      // tours de point fixe (lampes, DEL)
     int  taille        = 0;      // dimension du système résolu
     double dureeMs     = 0;
+    int  pas           = 0;      // pas de temps utilisés par avancer()
     std::string branchement;     // appareil de mesure mal branché ("" : rien à redire)
     std::vector<std::string> messages; // pour le panneau Journal
 };
 
-// Résout le circuit et écrit u, i, p, rEff dans chaque dipôle.
+// Résout le circuit et écrit u, i, p, rEff dans chaque dipôle. C'est une photo à
+// un instant donné : un condensateur y garde sa charge, une bobine son intensité.
 Diagnostic resoudre(Circuit& c);
+
+// Laisse passer `dt` secondes : condensateurs, bobines et GBF évoluent, puis tout
+// est recalculé à l'instant d'arrivée. La netlist doit être à jour.
+Diagnostic avancer(Circuit& c, double dt);
+
+// Tension que le GBF fournit, `h` secondes après l'instant présent.
+double femGbf(const Elem& e, double h = 0.0);
 
 // Résistances de modélisation, exposées pour les tests et l'interface.
 namespace modele {
@@ -42,6 +54,20 @@ constexpr double kRDelPassante  = 0.5;   // la DEL tient son seuil (cf. § 11 cr
 constexpr double kSeuilCourtCircuit = 10.0; // A
 constexpr double kRShunt        = 0.01;  // shunt derrière la borne 10 A
 constexpr double kRShuntMilli   = 0.1;   // shunt du calibre mA, sur la borne V/Ω
+constexpr double kRCondensateur = 0.01;  // résistance série du condensateur : évite un courant infini
+constexpr double kRFuiteBobine  = 1e5;   // en parallèle sur la bobine : borne la surtension à l'ouverture
+constexpr double kGainAop       = 1e5;   // l'amplificateur opérationnel réel est de cet ordre
+constexpr double kRSortie       = 1.0;   // sortie d'un AOP, d'une porte ou d'une entrée logique
+constexpr double kREntree       = 1e6;   // entrée de porte laissée en l'air : elle lit 0
+constexpr double kVLogique      = 5.0;   // alimentation des portes
+constexpr double kSeuilLogique  = 2.5;
+constexpr double kIAopMax       = 0.04;  // au-delà, un vrai AOP ne suit plus
+constexpr double kSeuilBase     = 0.65;  // transistor : tension base-émetteur
+constexpr double kRBase         = 50.0;
+constexpr double kVSaturation   = 0.1;   // tension collecteur-émetteur, transistor saturé
+constexpr double kRSaturation   = 1.0;
+constexpr double kIBaseMax      = 0.05;  // la base grille au-delà
+constexpr double kUBuzzer       = 2.0;   // il sonne à partir de là
 constexpr double kIFusible      = 10.0;  // fusible de la borne 10 A
 constexpr double kIFusibleMilli = 0.5;   // fusible du calibre mA
 constexpr double kSurtensionLampe = 1.4; // une lampe grille au-delà de 1,4 fois sa tension nominale

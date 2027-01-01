@@ -33,9 +33,15 @@ set(CROCELEC_SOURCES
     src/Panels.cpp
     src/Barre.cpp
     src/Instruments.cpp
+    src/Courbe.cpp
+    src/Labo.cpp
+    src/Export.cpp
     src/Multimetre.cpp
     src/Exemples.cpp
+    src/ExemplesMpi.cpp
     src/Format.cpp
+    src/Couleurs.cpp
+    src/Png.cpp
     src/Serialize.cpp
 )
 
@@ -96,7 +102,10 @@ add_executable(crocelec_tests
     src/Circuit.cpp
     src/Solver.cpp
     src/Exemples.cpp
+    src/ExemplesMpi.cpp
     src/Format.cpp
+    src/Couleurs.cpp
+    src/Png.cpp
     src/Serialize.cpp
 )
 target_include_directories(crocelec_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)

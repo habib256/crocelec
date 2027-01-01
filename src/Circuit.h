@@ -29,6 +29,24 @@ enum class Kind {
     Prise,          // prise secteur 230 V et son disjoncteur (3e)
     Fusible,        // 6e / 4e
     Materiau,       // matériau test conducteur / isolant (6e ch.13)
+    Condensateur,   // ces trois-là : mode Lycée
+    Bobine,
+    Gbf,            // générateur basse fréquence
+    // Électronique (mode Lycée).
+    Potentiometre,  // a et b : extrémités de la piste ; c : curseur
+    Inverseur,      // a : commun ; b et c : les deux positions
+    Diode,
+    Thermistance,   // CTN
+    Photoresistance,
+    Buzzer,
+    Transistor,     // NPN. a : collecteur ; b : émetteur ; c : base
+    Aop,            // a : entrée − ; b : entrée + ; c : sortie
+    Porte,          // a et b : entrées ; c : sortie
+    Non,            // a : entrée ; b : sortie
+    Masse,          // ces quatre-là n'ont qu'une borne, a
+    EntreeLogique,
+    SortieLogique,
+    Point,          // nom donné à un endroit du montage
     COUNT
 };
 
@@ -44,15 +62,32 @@ const char* nomKind(Kind k);        // "Résistance", pour l'interface
 const char* prefixeKind(Kind k);    // "R", pour l'étiquetage automatique
 const char* aideKind(Kind k);       // une ligne d'explication pour l'élève
 
-// Pile et prise secteur : les deux dipôles qui fournissent l'énergie.
-inline bool estGenerateur(Kind k) { return k == Kind::Pile || k == Kind::Prise; }
+// Pile, prise secteur et GBF : les dipôles qui fournissent l'énergie.
+inline bool estGenerateur(Kind k) { return k == Kind::Pile || k == Kind::Prise || k == Kind::Gbf; }
 
 // Ceux qui reçoivent cette énergie : on les étudie, on en relève les mesures.
 inline bool estRecepteur(Kind k)
 {
     return k == Kind::Lampe || k == Kind::Resistance || k == Kind::Moteur ||
-           k == Kind::Del || k == Kind::Materiau;
+           k == Kind::Del || k == Kind::Materiau || k == Kind::Diode || k == Kind::Thermistance ||
+           k == Kind::Photoresistance || k == Kind::Buzzer;
 }
+
+// Diode et DEL : même comportement, un seuil puis le courant passe.
+inline bool estDiode(Kind k) { return k == Kind::Diode || k == Kind::Del; }
+
+// Nombre de bornes reliables. Avec une seule, `b` ne sert qu'à orienter le dessin.
+inline int nbBornes(Kind k)
+{
+    switch (k) {
+    case Kind::Potentiometre: case Kind::Inverseur: case Kind::Transistor: case Kind::Aop: case Kind::Porte: return 3;
+    case Kind::Masse: case Kind::EntreeLogique: case Kind::SortieLogique: case Kind::Point: return 1;
+    default: return 2;
+    }
+}
+
+// Composants dont les tensions se comptent à partir de la masse.
+inline bool estElectronique(Kind k) { return nbBornes(k) != 2 || k == Kind::Non; }
 
 // Appareils de mesure : un clic sur leur symbole ouvre un multimètre.
 inline bool estAppareil(Kind k)
@@ -98,6 +133,23 @@ struct Elem {
     //   Prise        valeur = tension (V)       valeur2 = calibre du disjoncteur (A)
     //   Fusible      valeur = intensité maximale (A)
     //   Materiau     valeur = indice du matériau (voir nomMateriau)
+    //   Condensateur valeur = capacité C (F)
+    //   Bobine       valeur = inductance L (H)  valeur2 = sa résistance r (Ω)
+    //   Gbf          valeur = amplitude (V)     valeur2 = fréquence (Hz)
+    //                calibre = 1 sinus, 2 carré, 3 triangle, 4 voix (voir formeGbf)
+    //   Diode, Del   valeur = tension de seuil à 20 °C   valeur2 = intensité maximale
+    //                calibre = température (°C) : le seuil baisse de 2 mV par degré
+    //   Potentiometre valeur = R totale (Ω)     valeur2 = position du curseur, 0 côté b, 1 côté a
+    //   Inverseur    valeur = 1 : couplé (tous les inverseurs couplés basculent ensemble)
+    //                ferme = vrai : a relié à b ; faux : a relié à c
+    //   Thermistance valeur = R à 25 °C (Ω)     valeur2 = température (°C)
+    //   Photoresistance valeur = R en pleine lumière (Ω)  valeur2 = éclairement (%)
+    //   Buzzer       valeur = R (Ω)
+    //   Transistor   valeur = gain en courant
+    //   Aop          valeur, valeur2 = tensions de saturation haute et basse (V)
+    //   Porte        valeur = fonction (voir nomPorte)
+    //   EntreeLogique valeur = niveau haut (V)  ferme = vrai : 1
+    // Trois bornes : `borne` à DixAmperes place la troisième de l'autre côté.
     double valeur  = 0;
     double valeur2 = 0;
 
@@ -121,11 +173,32 @@ struct Elem {
     double rEff = 0;        // résistance réellement retenue (lampe : elle varie)
     bool   allume = false;  // lampe/DEL qui éclaire
 
+    // Condensateur : tension entre ses armatures, V(a) − V(b). C'est un état et
+    // non un résultat : elle ne change qu'avec le temps (voir avancer()). La
+    // charge est q = C × uC. Un montage ouvert ou posé commence déchargé.
+    double uC = 0;
+    double iL = 0;          // bobine : intensité, qui ne change elle aussi qu'avec le temps
+    int    etat = 0;        // porte : sortie à 1 ; AOP : −1, 0, +1 (saturé, linéaire, saturé) ; transistor : bloqué, actif, saturé
+    double ic = 0;          // courant qui entre par la troisième borne
+    double phase = 0;       // GBF : avancement dans la période, de 0 à 1
+
     double angle = 0;       // moteur : position du rotor à l'écran (radians)
 
-    int na = -1, nb = -1;   // nœuds attribués par la netlist
+    int na = -1, nb = -1, nc = -1;   // nœuds attribués par la netlist
     int circuit = -1;       // circuit fermé dont il fait partie, -1 : aucun
 };
+
+// Bornes réellement reliables, dans l'ordre a, b, c.
+Pt troisiemeBorne(const Elem& e);
+std::vector<Pt> bornes(const Elem& e);
+
+int         nbPortes();
+const char* nomPorte(int fonction);               // « NON-ET »
+bool        calculPorte(int fonction, bool e1, bool e2);
+
+// Résistance d'une CTN à sa température, d'une photorésistance à son éclairement.
+double resistanceCapteur(const Elem& e);
+double seuilDiode(const Elem& e);                 // corrigé de la température
 
 // Nom et aide précis : un moteur et un interrupteur existent en plusieurs
 // variantes, rangées dans Elem::valeur2.
@@ -133,6 +206,7 @@ const char* nomComposant(Kind k, int variante);
 const char* aideComposant(Kind k, int variante);
 inline int variante(const Elem& e)
 {
+    if (e.kind == Kind::Porte) return (int)(e.valeur + 0.5);
     return (e.kind == Kind::Interrupteur || e.kind == Kind::Moteur) ? (int)(e.valeur2 + 0.5) : 0;
 }
 
@@ -162,6 +236,8 @@ bool estAmperemetre(const Elem& e);
 struct Netlist {
     int nbNoeuds = 0;
     std::vector<Pt>  position;   // un point représentatif par nœud
+    std::vector<double> potentiel; // par rapport à la masse (rempli au calcul)
+    int masse = -1;              // nœud de la masse : celle posée, sinon la borne − du premier générateur
     std::vector<int> degre;      // nombre d'extrémités de dipôles (fils exclus)
     int nbCircuits = 0;          // circuits fermés indépendants posés sur le plan de travail
     std::vector<char> derivation; // le courant se divise à ce nœud (voltmètres exclus)
@@ -214,6 +290,25 @@ std::vector<Pt> extremitesLibres(const Circuit& c);
 // Un drapeau par dipôle : vrai s'il est alimenté par une prise (courant
 // alternatif), faux s'il l'est par une pile.
 std::vector<char> surSecteur(const Circuit& c);
+
+// Composant dont l'état dépend du temps : le montage doit être avancé à chaque image.
+inline bool estDynamique(Kind k) { return k == Kind::Condensateur || k == Kind::Bobine || k == Kind::Gbf; }
+bool dependDuTemps(const Circuit& c);
+
+// Montage à trois bornes ou à masse : les lois « série / dérivation » n'y suffisent plus.
+bool electronique(const Circuit& c);
+
+// Endroits où trois conducteurs se touchent : les points pleins du schéma.
+std::vector<Pt> pointsDeJonction(const Circuit& c);
+
+inline int formeGbf(const Elem& e) { return e.calibre == 2.0 ? 2 : e.calibre == 3.0 ? 3 : e.calibre == 4.0 ? 4 : 1; }
+
+// Manœuvre un interrupteur, un inverseur ou une entrée logique.
+void basculer(Circuit& c, int index);
+
+// Le temps ne recule pas quand on annule ou qu'on déplace un composant : les
+// condensateurs, bobines et GBF d'`apres` reprennent leur état dans `avant`.
+void garderEtats(const Circuit& avant, Circuit& apres);
 
 // Vrai si l'appareil n'est relié au reste qu'à travers un récepteur : un
 // voltmètre placé ainsi est en série avec lui, et l'empêche de fonctionner.
