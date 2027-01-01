@@ -1,3 +1,4 @@
+// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Export.cpp — le schéma en image, pour les cours et les évaluations.
 //
 // SVG : chaque trait est réécrit dans le fichier (voir Toile.h). PNG : les

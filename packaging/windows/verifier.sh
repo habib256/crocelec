@@ -1,4 +1,5 @@
 #!/bin/bash
+# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Contrôle l'archive telle que l'élève la reçoit (Git Bash, Visual Studio).
 #   packaging/windows/verifier.sh dist/crocelec-0.1.0-windows-x86_64.zip
 #   ... --fenetre     ouvre aussi la fenêtre, avec le rendu logiciel de Mesa :

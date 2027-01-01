@@ -1,3 +1,4 @@
+# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Publie une version : pousser l'étiquette v<version>, la même que dans CMakeLists.txt.
 #   git tag v0.1.0 && git push origin v0.1.0
 # Lancé à la main sur une branche, il répète tout sauf la publication.

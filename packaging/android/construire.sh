@@ -1,4 +1,5 @@
 #!/bin/bash
+# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # CrocElec — application Android (APK universel : arm64-v8a, armeabi-v7a, x86_64).
 #   packaging/android/construire.sh    construit dist/crocelec-<version>-android-universal.apk
 #

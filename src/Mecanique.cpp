@@ -1,3 +1,4 @@
+// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Mecanique.cpp — forces, masses, ressorts, engrenages… comme dans Crocodile Clips.
 //
 // Chaque pièce n'a qu'une façon de bouger : elle glisse de x mètres vers la droite, ou

@@ -1,3 +1,4 @@
+// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Toile.h — ce sur quoi on dessine un schéma : l'écran, ou un fichier SVG.
 //
 // Mêmes noms de fonctions qu'ImDrawList, pour que les symboles ne soient écrits

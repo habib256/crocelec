@@ -1,3 +1,4 @@
+// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Solver.h — analyse nodale modifiée (MNA) en régime continu, et pas à pas dans
 // le temps quand le montage contient un condensateur,
 // une bobine ou un GBF.

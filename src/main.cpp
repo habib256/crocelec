@@ -1,3 +1,4 @@
+// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // main.cpp — fenêtre, boucle principale et DockSpace.
 //
 // Dear ImGui branche docking : les panneaux de CrocElec forment une

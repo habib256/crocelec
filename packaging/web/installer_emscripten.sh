@@ -1,4 +1,5 @@
 #!/bin/bash
+# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Installe Emscripten, à la version épinglée dans emscripten.env, dans un dossier à lui.
 #   packaging/web/installer_emscripten.sh <dossier>
 # Ensuite : source <dossier>/emsdk_env.sh. Dans GitHub Actions c'est inutile :

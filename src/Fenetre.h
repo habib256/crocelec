@@ -1,3 +1,4 @@
+// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Fenetre.h — la fenêtre, ses évènements et son contexte OpenGL.
 //
 // main.cpp ne connaît que ces fonctions. FenetreGlfw.cpp les fournit sur le

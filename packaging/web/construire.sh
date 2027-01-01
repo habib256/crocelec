@@ -1,4 +1,5 @@
 #!/bin/bash
+# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Construit la version web, la contrôle et en fait une archive à déposer sur
 # n'importe quel hébergement statique :
 #   build-web/site/                          le site, tel que le publie GitHub Pages

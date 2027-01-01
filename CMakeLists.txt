@@ -1,3 +1,5 @@
+# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+
 cmake_minimum_required(VERSION 3.16)
 
 # Paquet pour Mac : le programme doit démarrer sur un système plus ancien que

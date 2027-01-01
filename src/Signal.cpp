@@ -1,3 +1,4 @@
+// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Signal.cpp — le signal qu'un haut-parleur reçoit, calculé assez finement pour l'entendre.
 #include "Circuit.h"
 #include "Solver.h"
