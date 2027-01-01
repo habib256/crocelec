@@ -1,10 +1,12 @@
 #include "App.h"
 
+#include "Ckt.h"
 #include "Format.h"
 #include "Serialize.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace croc {
 
@@ -157,6 +159,49 @@ void App::nouveau()
     recalculer();
 }
 
+bool App::ouvrirOctets(const std::string& octets, const std::string& nom)
+{
+    std::string erreur, remarque;
+    Circuit neuf;
+    if (!depuisOctets(neuf, octets, erreur, remarque)) {
+        avis = "Ouverture impossible : " + erreur + ".";
+        note(avis);
+        return false;
+    }
+    memoriser();
+    circuit = neuf;
+    fichierCourant = nom;
+    selection = -1;
+    ajusterVue = true;
+    note("Montage ouvert : " + nom);
+    if (!remarque.empty()) { note(remarque); avis = remarque; }
+    montageOuvert();
+    if (estCkt(octets)) {
+        // Comme dans l'original : les valeurs sur le schéma, pas les noms. Ses sondes
+        // deviennent les voies de l'oscilloscope.
+        reglages.afficherNoms = false;
+        voieA = voieB = "";
+        for (const Elem& e : circuit.elems) {
+            if (e.kind != Kind::Point) continue;
+            if (voieA.empty()) voieA = e.nom;
+            else if (voieB.empty()) voieB = e.nom;
+        }
+        // Balayage : quelques périodes du signal, ou 2 s pour une minuterie.
+        balayage = 0.2;
+        for (const Elem& e : circuit.elems) {
+            if (e.kind != Kind::Gbf || e.valeur2 <= 0) continue;
+            const double voulu = std::clamp(0.3 / e.valeur2, 1e-5, 1.0), dix = std::pow(10.0, std::floor(std::log10(voulu)));
+            balayage = (voulu < 1.5 * dix ? 1 : voulu < 3.5 * dix ? 2 : 5) * dix;
+            break;
+        }
+        sensA = sensB = 5.0;
+        panneauDemande = voieA.empty() ? "Mesures" : "Oscilloscope";
+        if (std::any_of(circuit.elems.begin(), circuit.elems.end(), glisse)) panneauDemande = "Courbe";
+    }
+    recalculer();
+    return true;
+}
+
 void App::supprimerSelection()
 {
     if (selection < 0 || selection >= (int)circuit.elems.size()) return;
@@ -214,7 +259,10 @@ void App::tournerSelection()
 {
     if (selection < 0 || selection >= (int)circuit.elems.size()) return;
     memoriser();
-    tourner(circuit.elems[selection]);
+    Elem& e = circuit.elems[selection];
+    const Pt c1 = e.coin1, c2 = e.coin2;
+    tourner(e);
+    if (e.kind == Kind::Boitier) recentrer(e, c1, c2, circuit.finesse);
     recalculer();
 }
 
@@ -243,6 +291,17 @@ void App::tournerMoteurs(double dtReel)
         moteurTourne = true;
         if (!pause) e.angle = std::fmod(e.angle + vitesse * dtReel * 6.283185307, 6.283185307);
     }
+}
+
+std::string App::signatureMontage() const
+{
+    std::string s;
+    char b[200];
+    for (const Elem& e : circuit.elems) {
+        std::snprintf(b, sizeof b, "%d %d %d %d %d %.9g %.9g %.9g %d%d;", (int)e.kind, e.a.x, e.a.y, e.b.x, e.b.y, e.valeur, e.valeur2, e.calibre, e.ferme, e.grillee);
+        s += b + e.nom;
+    }
+    return s;
 }
 
 void App::recalculer()

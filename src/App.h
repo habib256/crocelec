@@ -8,6 +8,7 @@
 
 #include "Circuit.h"
 #include "Exemples.h"
+#include "Oscillo.h"
 #include "Solver.h"
 
 #include "imgui.h"
@@ -43,6 +44,7 @@ struct Reglages {
     bool sensElectrons   = false;  // false = sens conventionnel (+ vers −)
     bool vuePaillasse    = false;  // réservé au lot V1 (bascule schéma/paillasse)
     int  niveau          = 0;      // filtre de la barre de composants : 6, 5, 4, 3, 2 (lycée), ou 0 pour tout
+    bool son             = true;   // haut-parleurs et buzzers
     bool lycee           = false;  // condensateur, bobine, GBF et panneau Courbe, masqués au collège
 };
 
@@ -58,9 +60,11 @@ struct PointCourbe {
     double t = 0;
     double q = 0, u = 0, i = 0;    // dipôle étudié : charge, tension, intensité
     double g = 0;                  // tension du générateur
+    double x = 0, v = 0;           // pièce mécanique : position (m) et vitesse (m/s)
+    double x2 = 0, v2 = 0;         // second chariot
     bool   rupture = false;        // on vient de toucher au montage : la courbe peut changer de pente
 };
-enum class Grandeur { Charge, Tension, Intensite };
+enum class Grandeur { Charge, Tension, Intensite, Position, Vitesse };
 
 struct App {
     Circuit    circuit;
@@ -85,7 +89,7 @@ struct App {
     // Composant pris dans la barre, en attente d'être posé (COUNT : aucun).
     Kind enMain = Kind::COUNT;
     int  enMainVariante = 0;        // poussoir, moteur pour le secteur…
-    bool enMainVertical = false;
+    int  enMainVertical = 0;        // 1 : vertical ; pour un boîtier, nombre de quarts de tour
     int  familleOuverte = 0;
     bool demanderValeur = false;    // ouvrir la fenêtre de réglage du composant choisi
     std::string aideBarre;          // aide de l'icône survolée, pour la barre d'état
@@ -139,6 +143,13 @@ struct App {
     std::string axeX, axeY;
     std::vector<std::pair<double, double>> trace_xy;
 
+    // Oscilloscope de paillasse (FaceOscillo.cpp, mode Lycée).
+    Oscillo oscillo;
+    bool   oscilloOuvert = false;
+    bool   oscilloLibre  = false;        // l'élève a déjà posé ses sondes : ne plus les choisir pour lui
+    double tempsSimule   = 0.0;          // temps écoulé dans le montage
+    std::string signatureMontage() const;   // change dès qu'on modifie le montage ou un interrupteur
+
     // Export du schéma en image.
     bool   masquerMesures    = false;    // vrai pendant l'export d'une évaluation
     bool   exportSansCouleur = false;
@@ -166,6 +177,8 @@ struct App {
     void recommencer();                // tout décharger et reprendre à t = 0
     int  indiceCourbe() const;         // dipôle étudié (-1 : aucun)
     void reglerAxes(const std::string& axes);   // d'après Exemple::axes
+    bool ouvrirOctets(const std::string& octets, const std::string& nom);   // fichier .croc ou .CKT ; faux s'il est illisible
+    std::string avis;                  // à montrer dans une fenêtre, puis effacé
     void montageOuvert();              // après l'ouverture d'un fichier ou d'un exemple
     void prendre(Kind k, bool vertical, int variante = 0);
     void lacher();             // repose le composant en main, abandonne le fil
@@ -215,5 +228,6 @@ void panneauEnergie(App& app);
 void panneauCourbe(App& app);
 void panneauOscilloscope(App& app);
 void panneauTrace(App& app);
+void fenetreOscilloscope(App& app);              // à appeler après le schéma
 
 } // namespace croc

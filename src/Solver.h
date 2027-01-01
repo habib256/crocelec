@@ -47,7 +47,7 @@ double femGbf(const Elem& e, double h = 0.0);
 // Résistances de modélisation, exposées pour les tests et l'interface.
 namespace modele {
 constexpr double kRFil          = 1e-4;   // 0,1 mΩ : invisible à 3 chiffres
-constexpr double kROuvert       = 1e12;   // interrupteur ouvert, lampe grillée
+constexpr double kROuvert       = 1e15;   // interrupteur ouvert, lampe grillée
 constexpr double kRVoltmetre    = 1e7;    // 10 MΩ, comme un vrai multimètre
 constexpr double kRAmperemetre  = 1e-4;
 constexpr double kRDelPassante  = 0.5;   // la DEL tient son seuil (cf. § 11 critère 7)
@@ -56,9 +56,10 @@ constexpr double kRShunt        = 0.01;  // shunt derrière la borne 10 A
 constexpr double kRShuntMilli   = 0.1;   // shunt du calibre mA, sur la borne V/Ω
 constexpr double kRCondensateur = 0.01;  // résistance série du condensateur : évite un courant infini
 constexpr double kRFuiteBobine  = 1e5;   // en parallèle sur la bobine : borne la surtension à l'ouverture
-constexpr double kGainAop       = 1e5;   // l'amplificateur opérationnel réel est de cet ordre
+constexpr double kGainAop       = 2e4;   // celui du 741
+constexpr double kRBloquee      = 2e9;   // diode bloquée : le courant de fuite d'un interrupteur ouvert ne l'amorce pas
 constexpr double kRSortie       = 1.0;   // sortie d'un AOP, d'une porte ou d'une entrée logique
-constexpr double kREntree       = 1e6;   // entrée de porte laissée en l'air : elle lit 0
+constexpr double kREntree       = 1e9;   // entrée de porte laissée en l'air : elle lit 0
 constexpr double kVLogique      = 5.0;   // alimentation des portes
 constexpr double kSeuilLogique  = 2.5;
 constexpr double kIAopMax       = 0.04;  // au-delà, un vrai AOP ne suit plus

@@ -42,6 +42,7 @@ const char* nomKind(Kind k)
     case Kind::EntreeLogique: return "Entrée logique";
     case Kind::SortieLogique: return "Sortie logique";
     case Kind::Point: return "Point nommé";
+    case Kind::Boitier: return "Boîtier";
     default:                 return "?";
     }
 }
@@ -79,6 +80,7 @@ const char* prefixeKind(Kind k)
     case Kind::EntreeLogique: return "E";
     case Kind::SortieLogique: return "S";
     case Kind::Point: return "";
+    case Kind::Boitier: return "X";
     default:                 return "X";
     }
 }
@@ -126,6 +128,8 @@ const char* nomComposant(Kind k, int variante)
     if (k == Kind::Interrupteur && variante == 2) return "Poussoir à ouverture";
     if (k == Kind::Moteur) return variante == 1 ? "Moteur secteur" : "Moteur continu";
     if (k == Kind::Porte) return nomPorte(variante);
+    if (k == Kind::Transistor && variante == 1) return "Transistor PNP";
+    if (k == Kind::Boitier) return nomModele((Modele)variante);
     return nomKind(k);
 }
 
@@ -141,6 +145,9 @@ const char* aideComposant(Kind k, int variante)
                                       "Sortie à 1 si les deux entrées sont différentes."};
         return aides[variante >= 0 && variante < nbPortes() ? variante : 0];
     }
+    if (k == Kind::Transistor && variante == 1)
+        return "Le jumeau du NPN, courants inversés : il conduit quand sa base est à un potentiel plus bas que son émetteur.";
+    if (k == Kind::Boitier) return aideModele((Modele)variante);
     return aideKind(k);
 }
 
@@ -227,6 +234,11 @@ Pt troisiemeBorne(const Elem& e)
 std::vector<Pt> bornes(const Elem& e)
 {
     const int n = nbBornes(e.kind);
+    if (e.kind == Kind::Boitier) {
+        std::vector<Pt> v;
+        for (Pt p : e.pattes) v.push_back({e.a.x + p.x, e.a.y + p.y});
+        return v;
+    }
     if (n == 1) return {e.a};
     if (n == 2) return {e.a, e.b};
     return {e.a, e.b, troisiemeBorne(e)};
@@ -234,8 +246,25 @@ std::vector<Pt> bornes(const Elem& e)
 
 bool estConducteur(int index) { return resistanceMateriau(index) < 1e6; }
 
+void recentrer(Elem& e, Pt c1, Pt c2, int finesse)
+{
+    const int pas = std::max(1, finesse);                // les coins sont en demi-pas
+    const int dx = (int)std::lround((c1.x + c2.x - e.coin1.x - e.coin2.x) / (4.0 * pas)) * pas;
+    const int dy = (int)std::lround((c1.y + c2.y - e.coin1.y - e.coin2.y) / (4.0 * pas)) * pas;
+    e.a = {e.a.x + dx, e.a.y + dy};
+    e.b = {e.b.x + dx, e.b.y + dy};
+}
+
 void tourner(Elem& e)
 {
+    if (e.kind == Kind::Boitier) {       // autour de sa première borne
+        if (estMecanique(e)) return;     // gauche et droite y ont un sens
+        for (Pt& p : e.pattes) p = Pt{-p.y, p.x};
+        const Pt c1 = e.coin1, c2 = e.coin2;
+        e.coin1 = Pt{-c2.y, c1.x};
+        e.coin2 = Pt{-c1.y, c2.x};
+        return;
+    }
     if (nbBornes(e.kind) == 1) {         // autour de sa borne, qui reste branchée
         e.b = Pt{e.a.x - (e.b.y - e.a.y), e.a.y + (e.b.x - e.a.x)};
         return;
@@ -291,6 +320,7 @@ void Circuit::supprimer(int index)
 void Circuit::vider()
 {
     elems.clear();
+    finesse = 1;
     construireNetlist();
 }
 
@@ -396,7 +426,21 @@ void Circuit::construireNetlist()
     net.degre.assign(net.nbNoeuds, 0);
     net.degreTotal.assign(net.nbNoeuds, 0);
 
+    bool source = false;
     for (Elem& e : elems) {
+        if (e.kind == Kind::Boitier) {
+            e.noeuds.clear();
+            for (Pt p : bornes(e)) {
+                e.noeuds.push_back(numero[trouver(idPoint(p))]);
+                net.degre[e.noeuds.back()]++;
+                net.degreTotal[e.noeuds.back()]++;
+            }
+            e.na = e.noeuds.empty() ? -1 : e.noeuds[0];
+            e.nb = e.noeuds.size() > 1 ? e.noeuds[1] : e.na;
+            e.nc = -1;
+            source = source || e.modele == Modele::Source;
+            continue;
+        }
         e.na = numero[trouver(idPoint(e.a))];
         const int n = nbBornes(e.kind);
         e.nb = n > 1 ? numero[trouver(idPoint(e.b))] : e.na;
@@ -409,7 +453,7 @@ void Circuit::construireNetlist()
     }
     if (masse) net.masse = masse->na;
     for (const Elem& e : elems)
-        if (net.masse < 0 && estGenerateur(e.kind)) net.masse = e.na;
+        if (net.masse < 0 && !source && estGenerateur(e.kind)) net.masse = e.na;   // une source, elle, compte depuis le 0 V
 
     // Le point représentatif d'un nœud sert au dessin : on préfère un point
     // où plusieurs fils se rejoignent réellement, sinon la pastille de nœud
@@ -452,7 +496,7 @@ void Circuit::trouverCircuits()
     for (int k = 0; k < (int)elems.size(); ++k) {
         Elem& e = elems[k];
         e.circuit = -1;
-        if (e.kind == Kind::Fil || estVoltmetre(e) || e.na == e.nb) continue;
+        if (e.kind == Kind::Fil || e.kind == Kind::Boitier || estVoltmetre(e) || e.na == e.nb) continue;
         voisins[e.na].push_back(k);
         voisins[e.nb].push_back(k);
     }
@@ -666,6 +710,8 @@ std::vector<Pt> extremitesLibres(const Circuit& c)
     std::vector<Pt> v;
     for (int k = 0; k < (int)c.elems.size(); ++k)
         for (Pt p : bornes(c.elems[k]))
+            if (c.elems[k].kind == Kind::Boitier) continue;      // comme ceux d'une puce
+            else
             // Une sortie ou une position d'inverseur inutilisée n'est pas un oubli.
             if (nbBornes(c.elems[k].kind) == 3 && p != c.elems[k].a && p != c.elems[k].b && c.elems[k].kind != Kind::Transistor) continue;
             else if (branchesEn(c, p, k).empty() && !auMilieuDUnFil(c, p)) v.push_back(p);
@@ -674,12 +720,12 @@ std::vector<Pt> extremitesLibres(const Circuit& c)
 
 bool dependDuTemps(const Circuit& c)
 {
-    return std::any_of(c.elems.begin(), c.elems.end(), [](const Elem& e) { return estDynamique(e.kind); });
+    return std::any_of(c.elems.begin(), c.elems.end(), [](const Elem& e) { return estDynamique(e); });
 }
 
 bool electronique(const Circuit& c)
 {
-    return std::any_of(c.elems.begin(), c.elems.end(), [](const Elem& e) { return estElectronique(e.kind) && e.kind != Kind::Point; });
+    return std::any_of(c.elems.begin(), c.elems.end(), [](const Elem& e) { return estElectronique(e.kind) && e.kind != Kind::Point && !estDecor(e); });
 }
 
 std::vector<Pt> pointsDeJonction(const Circuit& c)
@@ -700,7 +746,7 @@ std::vector<Pt> pointsDeJonction(const Circuit& c)
                 if (x.kind == Kind::Fil && dansLeSegment(p, x.a, x.b)) n += 2;
             }
             if (n < 3) continue;
-            const int nd = p == e.a ? e.na : p == e.b && nbBornes(e.kind) > 1 ? e.nb : e.nc;
+            const int nd = p == e.a && e.kind != Kind::Boitier ? e.na : p == e.b && nbBornes(e.kind) > 1 ? e.nb : e.nc;
             if (!tous) {
                 if (nd < 0 || nd >= c.net.nbNoeuds || !c.estJonction(nd) || marque[nd]) continue;
                 marque[nd] = 1;
@@ -723,9 +769,10 @@ void basculer(Circuit& c, int index)
 void garderEtats(const Circuit& avant, Circuit& apres)
 {
     for (Elem& e : apres.elems) {
-        if (!estDynamique(e.kind) && !estElectronique(e.kind)) continue;
+        if (!estDynamique(e) && !estElectronique(e.kind)) continue;
         for (const Elem& x : avant.elems)
-            if (x.kind == e.kind && x.nom == e.nom) { e.uC = x.uC; e.iL = x.iL; e.phase = x.phase; e.etat = x.etat; }
+            if (x.kind == e.kind && x.nom == e.nom) { e.uC = x.uC; e.iL = x.iL; e.phase = x.phase; e.etat = x.etat; e.horloge = x.horloge;
+                                                        e.x = x.x; e.v = x.v; e.x2 = x.x2; e.v2 = x.v2; }
     }
 }
 

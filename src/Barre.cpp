@@ -39,15 +39,24 @@ struct Famille {
 const std::vector<Famille>& familles()
 {
     static const std::vector<Famille> f = {
-        {"Alimentations",                true,  {{Kind::Pile, 6}, {Kind::Prise, 3}, {Kind::Gbf, 2}, {Kind::Masse, 2}}},
-        {"Interrupteurs",                false, {{Kind::Interrupteur, 6}, {Kind::Interrupteur, 6, 1}, {Kind::Interrupteur, 6, 2}, {Kind::Inverseur, 2}}},
+        {"Alimentations",                true,  {{Kind::Pile, 6}, {Kind::Prise, 3}, {Kind::Gbf, 2}, {Kind::Boitier, 2, (int)Modele::Source}, {Kind::Masse, 2}}},
+        {"Interrupteurs",                false, {{Kind::Interrupteur, 6}, {Kind::Interrupteur, 6, 1}, {Kind::Interrupteur, 6, 2}, {Kind::Inverseur, 2},
+                                                 {Kind::Boitier, 2, (int)Modele::InterrupteurDouble}, {Kind::Boitier, 2, (int)Modele::InverseurDouble}}},
         {"Composants d'entrée",          false, {{Kind::Fusible, 6}, {Kind::Materiau, 6}, {Kind::Photoresistance, 2}, {Kind::Thermistance, 2}}},
-        {"Composants passifs",           true,  {{Kind::Resistance, 4}, {Kind::Potentiometre, 2}, {Kind::Condensateur, 2}, {Kind::Bobine, 2}}},
-        {"Sorties électromagnétiques",   true,  {{Kind::Moteur, 5}, {Kind::Moteur, 3, 1}, {Kind::Buzzer, 2}}},
-        {"Sorties lumineuses",           true,  {{Kind::Lampe, 6}, {Kind::Del, 5}}},
-        {"Semi-conducteurs",             true,  {{Kind::Transistor, 2}, {Kind::Diode, 2}, {Kind::Aop, 2}}},
+        {"Composants passifs",           true,  {{Kind::Resistance, 4}, {Kind::Potentiometre, 2}, {Kind::Condensateur, 2}, {Kind::Bobine, 2},
+                                                 {Kind::Boitier, 2, (int)Modele::Transformateur}, {Kind::Boitier, 2, (int)Modele::Reseau}}},
+        {"Sorties électromagnétiques",   true,  {{Kind::Moteur, 5}, {Kind::Moteur, 3, 1}, {Kind::Buzzer, 2},
+                                                 {Kind::Boitier, 2, (int)Modele::HautParleur}, {Kind::Boitier, 2, (int)Modele::Relais}}},
+        {"Sorties lumineuses",           true,  {{Kind::Lampe, 6}, {Kind::Del, 5}, {Kind::Boitier, 2, (int)Modele::Afficheur}}},
+        {"Semi-conducteurs",             true,  {{Kind::Transistor, 2}, {Kind::Transistor, 2, 1}, {Kind::Diode, 2}, {Kind::Boitier, 2, (int)Modele::Thyristor}, {Kind::Aop, 2}}},
         {"Portes logiques",              false, {{Kind::Porte, 2, 0}, {Kind::Porte, 2, 1}, {Kind::Porte, 2, 2}, {Kind::Porte, 2, 3},
-                                                 {Kind::Porte, 2, 4}, {Kind::Non, 2}, {Kind::EntreeLogique, 2}, {Kind::SortieLogique, 2}}},
+                                                 {Kind::Porte, 2, 4}, {Kind::Boitier, 2, (int)Modele::NonEt3}, {Kind::Non, 2}, {Kind::EntreeLogique, 2}, {Kind::SortieLogique, 2}}},
+        {"Bascules et compteurs",        false, {{Kind::Boitier, 2, (int)Modele::BasculeJK}, {Kind::Boitier, 2, (int)Modele::BasculeD}, {Kind::Boitier, 2, (int)Modele::BasculeRS}, {Kind::Boitier, 2, (int)Modele::Horloge},
+                                                 {Kind::Boitier, 2, (int)Modele::Compteur10}, {Kind::Boitier, 2, (int)Modele::Compteur16}, {Kind::Boitier, 2, (int)Modele::Decade}}},
+        {"Circuits intégrés",            false, {{Kind::Boitier, 2, (int)Modele::Ne555}, {Kind::Boitier, 2, (int)Modele::Decodeur}, {Kind::Boitier, 2, (int)Modele::Decodeur7}}},
+        {"Mécanique",                    false, {{Kind::Boitier, 2, (int)Modele::Force}, {Kind::Boitier, 2, (int)Modele::Masse}, {Kind::Boitier, 2, (int)Modele::Ressort}, {Kind::Boitier, 2, (int)Modele::Chariots},
+                                                 {Kind::Boitier, 2, (int)Modele::Poulie}, {Kind::Boitier, 2, (int)Modele::MoteurCC}, {Kind::Boitier, 2, (int)Modele::MoteurVitesse}, {Kind::Boitier, 2, (int)Modele::Volant},
+                                                 {Kind::Boitier, 2, (int)Modele::Engrenages}, {Kind::Boitier, 2, (int)Modele::Chaine}, {Kind::Boitier, 2, (int)Modele::Cremaillere}, {Kind::Boitier, 2, (int)Modele::Microrupteur}}},
         {"Appareils de mesure",          true,  {{Kind::Voltmetre, 4}, {Kind::Amperemetre, 4}, {Kind::Multimetre, 4}, {Kind::Point, 2}}},
     };
     return f;
@@ -78,11 +87,71 @@ bool boutonRelief(const char* id, float cote, bool enfonce)
     return clic;
 }
 
+// Une puce en petit : son boîtier, ses pattes et un titre. Les autres, leur symbole réduit.
+void iconeBoitier(Modele m)
+{
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax(), c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+    const float demi = (b.x - a.x) * 0.5f - 5.0f;
+    Elem e = boitierNeuf(m, 2);
+    e.valeur = 0;                     // sans l'écrire
+    // Les pièces longues seraient illisibles : une version ramassée, pour l'icône.
+    auto ramasser = [&](double calibre, Pt coin1, Pt coin2, std::vector<Pt> pattes, double x) {
+        e.calibre = calibre;
+        e.coin1 = coin1;
+        e.coin2 = coin2;
+        e.pattes = std::move(pattes);
+        e.x = x;
+        if (m == Modele::Chariots) e.x2 = butees(e).second;
+    };
+    if (m == Modele::Masse)       ramasser(2.2, {1, -4}, {13, 4}, {{0, 0}, {7, 0}}, 0.002);
+    if (m == Modele::Ressort)     ramasser(3.4, {1, -3}, {9, 3}, {{0, 0}}, -0.010);
+    if (m == Modele::Chariots)    ramasser(3.0, {0, -4}, {14, 4}, {{0, 0}}, 0.002);
+    if (m == Modele::Poulie)      ramasser(1.5, {1, -1}, {7, 11}, {{0, 0}}, 0.006);
+    if (m == Modele::MoteurCC)    ramasser(1.0, {-4, 2}, {4, 10}, {{0, 0}, {0, 6}, {2, 1}}, 0);
+    if (m == Modele::Cremaillere) ramasser(1.4, {0, -9}, {14, 2}, {{0, 0}, {7, 0}, {2, 1}, {5, -5}}, 0);
+    const char* titre = m == Modele::Ne555 ? "555" : m == Modele::Compteur10 ? "0-9" : m == Modele::Compteur16 ? "0-15" : m == Modele::Decade ? "1/10" :
+                        m == Modele::Decodeur ? "DEC" : m == Modele::Decodeur7 ? "7 seg" : m == Modele::BasculeD ? "D" : m == Modele::BasculeJK ? "JK" :
+                        m == Modele::BasculeRS ? "RS" : m == Modele::NonEt3 ? "&3" : m == Modele::Source ? "+V" : nullptr;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->PushClipRect(ImVec2(a.x + 2, a.y + 2), ImVec2(b.x - 2, b.y - 2), true);
+    if (titre) {
+        const float h = demi * 0.72f, l = demi * 0.72f;
+        if (m == Modele::Source) {
+            dl->AddLine(ImVec2(c.x, c.y + demi * 0.3f), ImVec2(c.x, c.y + demi), kEncre, 1.6f);
+            dl->AddCircleFilled(ImVec2(c.x, c.y + demi * 0.3f), demi * 0.18f, IM_COL32(40, 232, 72, 255), 14);
+            dl->AddCircle(ImVec2(c.x, c.y + demi * 0.3f), demi * 0.18f, kEncre, 14, 1.4f);
+        } else {
+            for (float y : {-0.45f, 0.0f, 0.45f}) dl->AddLine(ImVec2(c.x - demi, c.y + y * demi), ImVec2(c.x + demi, c.y + y * demi), kEncre, 1.4f);
+            dl->AddRectFilled(ImVec2(c.x - l, c.y - h), ImVec2(c.x + l, c.y + h), IM_COL32(40, 232, 72, 255));
+            dl->AddRect(ImVec2(c.x - l, c.y - h), ImVec2(c.x + l, c.y + h), kEncre, 0.0f, 0, 1.4f);
+        }
+        ImGui::PushFont(nullptr, std::round(demi * 0.72f));
+        ImVec2 t = ImGui::CalcTextSize(titre);
+        if (t.x > 1.9f * l) {
+            ImGui::PopFont();
+            ImGui::PushFont(nullptr, std::floor(demi * 0.72f * 1.9f * l / t.x));
+            t = ImGui::CalcTextSize(titre);
+        }
+        dl->AddText(ImVec2(c.x - t.x * 0.5f, (m == Modele::Source ? c.y - demi * 0.45f : c.y) - t.y * 0.5f), kEncre, titre);
+        ImGui::PopFont();
+    } else {
+        // Le symbole entier, ramené à la taille du bouton.
+        float x1 = e.coin1.x * 0.5f, y1 = e.coin1.y * 0.5f, x2 = e.coin2.x * 0.5f, y2 = e.coin2.y * 0.5f;
+        for (Pt p : e.pattes) { x1 = std::min(x1, (float)p.x); y1 = std::min(y1, (float)p.y); x2 = std::max(x2, (float)p.x); y2 = std::max(y2, (float)p.y); }
+        const float pas = 2.0f * demi / std::max(x2 - x1, y2 - y1);
+        const ImVec2 A(c.x - (x1 + x2) * 0.5f * pas, c.y - (y1 + y2) * 0.5f * pas);
+        Toile toile(dl);
+        dessineSymbole(&toile, e, A, ImVec2(A.x + pas, A.y), pas / 14.0f, kEncre);
+    }
+    dl->PopClipRect();
+}
+
 void icone(Kind kind, bool vertical, int variante = 0)
 {
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
     const float demi = (b.x - a.x) * 0.5f - 5.0f;
+    if (kind == Kind::Boitier) { iconeBoitier((Modele)variante); return; }
     Elem e;
     e.kind = kind;
     e.valeur2 = variante;
@@ -264,12 +333,25 @@ void barreOutils(App& app)
     // ── Rangée des composants de la famille ouverte ──────────────────────
     if (ImGui::BeginViewportSideBar("##composants", vp, ImGuiDir_Up, hauteur, kFlagsBarre)) {
         const Famille& f = familles()[app.familleOuverte];
+        // Une seule icône suffit à ceux-là : R les tourne.
+        auto uneIcone = [](const Entree& e) {
+            return nbBornes(e.kind) == 1 || e.kind == Kind::Boitier || e.kind == Kind::Porte || e.kind == Kind::Non || e.kind == Kind::Aop;
+        };
+        // Trop de composants pour la largeur : les noms rapetissent, puis s'effacent (la
+        // barre d'état les donne encore).
+        float icones = 12.0f, textes = 1.0f;
+        for (const Entree& e : f.entrees)
+            if (visible(app, e)) {
+                icones += (cote + 1.0f) * (uneIcone(e) ? 1 : 2) + 20.0f;
+                textes += ImGui::CalcTextSize(nomComposant(e.kind, e.variante)).x;
+            }
+        const float echelle = std::min(1.0f, (ImGui::GetWindowWidth() - icones) / textes);
+        const bool noms = echelle >= 0.6f;
         for (const Entree& e : f.entrees) {
             if (!visible(app, e)) continue;
             for (bool vertical : {false, true}) {
-                // Une seule icône suffit à ceux-là : R les tourne.
-                if (vertical && (nbBornes(e.kind) == 1 || e.kind == Kind::Porte || e.kind == Kind::Non || e.kind == Kind::Aop)) continue;
-                ImGui::PushID((int)e.kind * 10 + e.variante * 2 + (vertical ? 1 : 0));
+                if (vertical && uneIcone(e)) continue;
+                ImGui::PushID((int)e.kind * 100 + e.variante * 2 + (vertical ? 1 : 0));
                 boutonRelief("composant", cote, app.enMain == e.kind && app.enMainVariante == e.variante && app.enMainVertical == vertical);
                 // Pris dès l'appui : on peut glisser, ou lâcher puis cliquer
                 // sur le plan de travail (plus facile au doigt).
@@ -282,11 +364,14 @@ void barreOutils(App& app)
                 ImGui::PopID();
                 ImGui::SameLine();
             }
+            if (!noms) { ImGui::SameLine(0.0f, 8.0f); continue; }
             // Le nom à côté du symbole : c'est en le lisant qu'on l'apprend.
             ImGui::SameLine(0.0f, 6.0f);
+            ImGui::PushFont(nullptr, std::floor(ImGui::GetStyle().FontSizeBase * echelle));
             ImGui::SetCursorPosY((hauteur - ImGui::GetTextLineHeight()) * 0.5f);
             ImGui::TextUnformatted(nomComposant(e.kind, e.variante));
-            ImGui::SameLine(0.0f, 18.0f);
+            ImGui::PopFont();
+            ImGui::SameLine(0.0f, echelle < 1.0f ? 12.0f : 18.0f);
             ImGui::SetCursorPosY(5.0f);
         }
         ImGui::Dummy(ImVec2(0, 0));      // ImGui veut un élément après un déplacement du curseur

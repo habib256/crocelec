@@ -43,7 +43,7 @@ Le modèle d'interaction visé est celui de **Crocodile Physics / Crocodile Tech
 | **Connexion directe** : deux composants posés bout à bout se relient sans tirer de fil | **Repris.** Le fil reste possible, mais n'est pas obligatoire |
 | **Curseurs sur toutes les valeurs** (tension du générateur, résistance variable) manipulables en cours de simulation | **Repris** |
 | **Mode leçon** : annotations, textes, flèches sur la scène, composants verrouillés, document distribué aux élèves | **Repris** (lot V4), c'est la base des activités guidées |
-| **Multi-domaines** (mécanique, optique, ondes, électronique, PIC, 3D) | **Écarté.** CrocElec fait l'électricité, et rien d'autre : les autres domaines sont déjà couverts par mes autres micromondes |
+| **Multi-domaines** (mécanique, optique, ondes, électronique, PIC, 3D) | **Écarté.** CrocElec fait l'électricité, et rien d'autre : les autres domaines sont déjà couverts par mes autres micromondes. Exception (01/01/2027) : la mécanique des `.CKT`, en mode Lycée |
 | Logiciel propriétaire, licence établissement, installation lourde | **Écarté.** Libre, hors ligne, portable, et une version web sans installation |
 | Interface anglophone, symboles britanniques (résistance en zigzag, pile double trait) | **Écarté.** Français, symboles NF tels que dessinés dans le cahier |
 
@@ -242,6 +242,7 @@ Alignés sur mes chapitres, chacun avec ses valeurs attendues :
 
 - Format natif **`.croc`** : JSON lisible et versionnable (composants, positions, valeurs, sondes, activité éventuelle).
 - Ouverture par double-clic, glisser-déposer d'un fichier sur la fenêtre.
+- Ouverture des `.CKT` de Crocodile Clips 3, sans jamais les modifier ; la mécanique y est simulée ; ce qui ne le serait pas est dessiné et signalé.
 - **Compatibilité ascendante garantie** : un `.croc` v1 s'ouvre dans toutes les versions ultérieures.
 - Exports : PNG, SVG, CSV, Markdown (tableau).
 - Aucune écriture hors du dossier choisi par l'utilisateur ; aucun accès réseau.

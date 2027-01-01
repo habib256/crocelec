@@ -8,6 +8,7 @@
 // il n'apporte rien en classe (un seul écran, souvent vidéoprojeté) et il
 // n'existe pas dans la future version WebAssembly, cible Galaxy Tab 4.
 #include "App.h"
+#include "Son.h"
 #include "Format.h"
 #include "Serialize.h"
 
@@ -27,9 +28,12 @@
 #endif
 #include <GLFW/glfw3.h>
 
+#include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <functional>
+#include <sstream>
 #include <string>
 
 namespace {
@@ -76,6 +80,34 @@ bool chargerPolice(ImGuiIO& io)
 }
 
 // Écrit le montage sur le disque, ou le fait télécharger sur le web.
+// « C:\\…\\PONT.CKT » → « PONT ». Un montage de Crocodile Clips s'enregistre en .croc :
+// l'original n'est jamais remplacé.
+bool finitPar(const std::string& s, const char* fin)
+{
+    const std::size_t n = std::strlen(fin);
+    if (s.size() < n) return false;
+    for (std::size_t k = 0; k < n; ++k)
+        if (std::tolower((unsigned char)s[s.size() - n + k]) != fin[k]) return false;
+    return true;
+}
+std::string sansExtension(const std::string& s)
+{
+    return finitPar(s, ".croc") ? s.substr(0, s.size() - 5) : finitPar(s, ".ckt") ? s.substr(0, s.size() - 4) : s;
+}
+
+#ifndef __EMSCRIPTEN__
+bool lireFichier(const std::string& chemin, std::string& octets)
+{
+    std::ifstream f(chemin, std::ios::binary);
+    if (!f) return false;
+    std::ostringstream t;
+    t << f.rdbuf();
+    octets = t.str();
+    return true;
+}
+std::string fichierDepose;       // glissé sur la fenêtre, ou donné au lancement
+#endif
+
 void sauver(croc::App& app, const std::string& chemin)
 {
 #ifdef __EMSCRIPTEN__
@@ -239,7 +271,7 @@ void styleCrocElec(ImGuiStyle& style)
 
 } // namespace
 
-int main(int, char**)
+int main(int nbArguments, char** arguments)
 {
     glfwSetErrorCallback(erreurGlfw);
     if (!glfwInit()) return 1;
@@ -267,6 +299,10 @@ int main(int, char**)
                                            "CrocElec — simulateur de circuits électriques", nullptr, nullptr);
     if (!fenetre) { glfwTerminate(); return 1; }
     glfwMakeContextCurrent(fenetre);
+#ifndef __EMSCRIPTEN__
+    if (nbArguments > 1) fichierDepose = arguments[1];
+    glfwSetDropCallback(fenetre, [](GLFWwindow*, int n, const char** chemins) { if (n > 0) fichierDepose = chemins[0]; });
+#endif
     glfwSwapInterval(1);
 
     IMGUI_CHECKVERSION();
@@ -337,7 +373,7 @@ int main(int, char**)
             lAvant = l;
             hAvant = h;
             if (evenement) actifJusqua = t + 0.6;
-            const bool anime = !app.pause && (app.compteurEnMarche || app.moteurTourne || app.transitoire ||
+            const bool anime = !app.pause && (app.compteurEnMarche || app.moteurTourne || app.transitoire || app.oscillo.vivant ||
                                               (app.reglages.animerCourant && app.diag.boucleFermee));
             const double attente = (t < actifJusqua ? 0.0 : anime ? 0.030 : 0.5) - (t - derniere);
             if (attente > 0.0) {
@@ -362,6 +398,7 @@ int main(int, char**)
         app.avancerCompteur(ImGui::GetIO().DeltaTime);
         app.tournerMoteurs(ImGui::GetIO().DeltaTime);
         app.avancerTemps(ImGui::GetIO().DeltaTime);
+        croc::sonoriser(app, glfwGetTime());
 
         const ImGuiID dockspace = ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
         if (!dispositionFaite) {
@@ -398,7 +435,7 @@ int main(int, char**)
                 if (app.panneauDemande == p.nom || (app.panneauDemande == "Graphique" && p.dessine == croc::panneauReleves))
                     p.visible = true;
             if (app.reglages.modeSimple && std::none_of(std::begin(panneaux), std::end(panneaux), [&](const Panneau& p) {
-                    return p.lycee && app.panneauDemande == p.nom; })) {
+                    return (p.lycee || p.simple) && app.panneauDemande == p.nom; })) {
                 app.reglages.modeSimple = false;
                 appliquerEchelleDuMode(false);
                 construireDisposition(dockspace, false, app.reglages.lycee);
@@ -425,7 +462,7 @@ int main(int, char**)
                 if (ImGui::MenuItem("Ouvrir...", "Ctrl+O")) demandeOuvrir = true;
                 ImGui::Separator();
                 if (ImGui::MenuItem("Enregistrer", "Ctrl+S")) {
-                    if (app.fichierCourant.empty()) demandeEnregistrer = true;
+                    if (app.fichierCourant.empty() || finitPar(app.fichierCourant, ".ckt")) demandeEnregistrer = true;
                     else sauver(app, app.fichierCourant);
                 }
                 if (ImGui::MenuItem("Enregistrer sous...")) demandeEnregistrer = true;
@@ -458,6 +495,7 @@ int main(int, char**)
                 ImGui::MenuItem("Noms des composants", nullptr, &r.afficherNoms);
                 ImGui::MenuItem("Pastilles sur les nœuds", nullptr, &r.afficherNoeuds);
                 ImGui::MenuItem("Quadrillage", nullptr, &r.afficherGrille);
+                ImGui::MenuItem("Son des haut-parleurs et des buzzers", nullptr, &r.son);
                 ImGui::Separator();
                 if (ImGui::MenuItem("Zoom avant")) app.facteurZoom = 1.25f;
                 if (ImGui::MenuItem("Zoom arrière")) app.facteurZoom = 0.8f;
@@ -467,6 +505,7 @@ int main(int, char**)
             if (ImGui::BeginMenu("Mesure")) {
                 if (ImGui::MenuItem("Voltmètre")) app.prendre(croc::Kind::Voltmetre, true);
                 if (ImGui::MenuItem("Ampèremètre")) app.prendre(croc::Kind::Amperemetre, false);
+                if (r.lycee) ImGui::MenuItem("Oscilloscope de paillasse", nullptr, &app.oscilloOuvert);
                 if (!r.modeSimple) {
                     if (ImGui::MenuItem("Multimètre")) app.prendre(croc::Kind::Multimetre, true);
                     ImGui::Separator();
@@ -511,6 +550,7 @@ int main(int, char**)
             if (ImGui::BeginMenu("Fenêtre")) {
                 for (Panneau& p : panneaux)
                     if (p.existe(r)) ImGui::MenuItem(p.nom, nullptr, &p.visible);
+                if (r.lycee) ImGui::MenuItem("Oscilloscope de paillasse", nullptr, &app.oscilloOuvert);
                 ImGui::Separator();
                 if (ImGui::MenuItem("Plan de travail seul"))
                     for (Panneau& p : panneaux) p.visible = false;
@@ -534,6 +574,8 @@ int main(int, char**)
         croc::panneauSchema(app);
         for (Panneau& p : panneaux)
             if (p.visible && p.existe(app.reglages)) p.dessine(app);
+        if (!app.reglages.lycee) app.oscilloOuvert = false;
+        croc::fenetreOscilloscope(app);
 
         // « CrocElec - [montage.croc] », comme la barre de titre de l'original.
         static std::string titre;
@@ -546,7 +588,7 @@ int main(int, char**)
             if (clavier.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O)) demandeOuvrir = true;
             if (clavier.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_R) && !app.reglages.modeSimple) app.relever();
             if (clavier.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) {
-                if (app.fichierCourant.empty()) demandeEnregistrer = true;
+                if (app.fichierCourant.empty() || finitPar(app.fichierCourant, ".ckt")) demandeEnregistrer = true;
                 else sauver(app, app.fichierCourant);
             }
         }
@@ -557,7 +599,7 @@ int main(int, char**)
         if (demandeEnregistrer) {
             demandeEnregistrer = false;
             croc::web::demander("enregistrer", "Nom du fichier :",
-                                app.fichierCourant.empty() ? "montage.croc" : app.fichierCourant, false);
+                                app.fichierCourant.empty() ? "montage.croc" : sansExtension(app.fichierCourant) + ".croc", false);
         }
         {
             std::string nom;
@@ -608,43 +650,45 @@ int main(int, char**)
         }
         std::string nomRecu, contenuRecu;
         if (croc::web::fichierRecu(nomRecu, contenuRecu)) {
-            std::string erreur;
-            app.memoriser();
-            if (croc::depuisTexte(app.circuit, contenuRecu, erreur)) {
-                app.fichierCourant = nomRecu;
-                app.selection = -1;
-                app.ajusterVue = true;
-                app.note("Montage ouvert : " + nomRecu);
-                app.montageOuvert();
-                app.recalculer();
-            } else {
-                app.note("Ouverture impossible : " + erreur);
-            }
+            app.ouvrirOctets(contenuRecu, nomRecu);
+        }
+#else
+        if (!fichierDepose.empty()) {
+            std::string octets;
+            if (lireFichier(fichierDepose, octets)) app.ouvrirOctets(octets, fichierDepose);
+            else app.avis = "Fichier introuvable : " + fichierDepose;
+            fichierDepose.clear();
         }
 #endif
+        if (!app.avis.empty() && !ImGui::IsPopupOpen("Ouverture du fichier")) ImGui::OpenPopup("Ouverture du fichier");
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        if (ImGui::BeginPopupModal("Ouverture du fichier", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26.0f);
+            ImGui::TextUnformatted(app.avis.c_str());
+            ImGui::PopTextWrapPos();
+            if (ImGui::Button("OK") || ImGui::IsKeyPressed(ImGuiKey_Escape)) { app.avis.clear(); ImGui::CloseCurrentPopup(); }
+            ImGui::EndPopup();
+        }
         if (demandeOuvrir)      { ImGui::OpenPopup("Ouvrir un montage"); demandeOuvrir = false; }
-        if (demandeEnregistrer) { ImGui::OpenPopup("Enregistrer le montage"); demandeEnregistrer = false; }
+        if (demandeEnregistrer) {
+            if (!app.fichierCourant.empty()) std::snprintf(chemin, sizeof chemin, "%s.croc", sansExtension(app.fichierCourant).c_str());
+            ImGui::OpenPopup("Enregistrer le montage");
+            demandeEnregistrer = false;
+        }
 
         if (ImGui::BeginPopupModal("Ouvrir un montage", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::TextUnformatted("Chemin du fichier .croc :");
+            ImGui::TextUnformatted("Chemin du fichier .croc, ou .CKT de Crocodile Clips :");
             ImGui::SetNextItemWidth(420);
             ImGui::InputText("##chemin", chemin, sizeof chemin);
             if (ImGui::Button("Ouvrir")) {
-                std::string erreur;
-                app.memoriser();
-                if (croc::ouvrir(app.circuit, chemin, erreur)) {
-                    app.fichierCourant = chemin;
-                    app.selection = -1;
-                    app.note(std::string("Montage ouvert : ") + chemin);
-                    app.montageOuvert();
-                    app.recalculer();
-                } else {
-                    app.note("Ouverture impossible : " + erreur);
-                }
+#ifndef __EMSCRIPTEN__
+                fichierDepose = chemin;
+#endif
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SameLine();
             if (ImGui::Button("Annuler")) ImGui::CloseCurrentPopup();
+            ImGui::TextDisabled("Tu peux aussi glisser le fichier sur la fenêtre.");
             ImGui::EndPopup();
         }
 
@@ -666,8 +710,7 @@ int main(int, char**)
             static char base[512] = "montage";
             static bool mesures = true;
             if (ImGui::IsWindowAppearing() && !app.fichierCourant.empty()) {
-                std::string nom = app.fichierCourant;
-                if (nom.size() > 5 && nom.compare(nom.size() - 5, 5, ".croc") == 0) nom.resize(nom.size() - 5);
+                const std::string nom = sansExtension(app.fichierCourant);
                 std::snprintf(base, sizeof base, "%s", nom.c_str());
             }
 #ifndef __EMSCRIPTEN__

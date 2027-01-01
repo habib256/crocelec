@@ -24,7 +24,10 @@ const Elem* premierGbf(const Circuit& c)
     return nullptr;
 }
 
-bool etudiable(Kind k) { return k == Kind::Condensateur || k == Kind::Bobine || estRecepteur(k); }
+bool etudiable(const Elem& e) { return e.kind == Kind::Condensateur || e.kind == Kind::Bobine || estRecepteur(e.kind) || glisse(e); }
+std::string nomDe(const Elem& e) { return glisse(e) ? std::string(nomModele(e.modele)) + " " + e.nom : e.nom; }
+const char* symbole(Grandeur g) { return g == Grandeur::Charge ? "q" : g == Grandeur::Tension ? "u" : g == Grandeur::Intensite ? "i" : g == Grandeur::Position ? "x" : "v"; }
+const char* uniteSi(Grandeur g) { return g == Grandeur::Charge ? "C" : g == Grandeur::Tension ? "V" : g == Grandeur::Intensite ? "A" : g == Grandeur::Position ? "m" : "m/s"; }
 
 // Tension due à la seule inductance : elle est nulle quand le courant est établi.
 double tensionInductive(const Elem& e) { return e.u - e.valeur2 * e.i; }
@@ -34,7 +37,7 @@ double fenetreGbf(const Elem& gbf) { return 5.0 / std::max(gbf.valeur2, 1e-3); }
 
 double lire(const PointCourbe& p, Grandeur g)
 {
-    return g == Grandeur::Charge ? p.q : g == Grandeur::Tension ? p.u : p.i;
+    return g == Grandeur::Charge ? p.q : g == Grandeur::Tension ? p.u : g == Grandeur::Intensite ? p.i : g == Grandeur::Position ? p.x : p.v;
 }
 
 // Pas de graduation rond (1, 2 ou 5 × 10ⁿ) donnant au plus `n` intervalles.
@@ -64,10 +67,12 @@ int App::indiceCourbe() const
 {
     const int n = (int)circuit.elems.size();
     for (int k = 0; k < n; ++k)
-        if (etudiable(circuit.elems[k].kind) && circuit.elems[k].nom == dipoleCourbe) return k;
+        if (etudiable(circuit.elems[k]) && circuit.elems[k].nom == dipoleCourbe) return k;
     for (Kind k : {Kind::Condensateur, Kind::Bobine})
         for (int j = 0; j < n; ++j)
             if (circuit.elems[j].kind == k) return j;
+    for (int j = 0; j < n; ++j)
+        if (glisse(circuit.elems[j])) return j;
     for (int j = 0; j < n; ++j)
         if (estRecepteur(circuit.elems[j].kind)) return j;
     return -1;
@@ -82,7 +87,11 @@ void App::effacerCourbe()
 
 void App::recommencer()
 {
-    for (Elem& e : circuit.elems) e.uC = e.iL = e.phase = 0.0;
+    for (Elem& e : circuit.elems) {
+        e.uC = e.iL = e.phase = e.v = e.v2 = 0.0;
+        if (e.modele != Modele::Ressort) e.x = 0.0;
+        if (estMecanique(e) && e.modele == Modele::Chariots) e.x2 = butees(e).second;
+    }
     effacerCourbe();
     recalculer();
 }
@@ -95,7 +104,7 @@ void App::montageOuvert()
     vitesseTemps = 1.0;
     // Un montage de lycée ouvre le mode qui permet de s'en servir.
     for (const Elem& e : circuit.elems)
-        if (estDynamique(e.kind) || estElectronique(e.kind) || e.kind == Kind::Diode || e.kind == Kind::Thermistance ||
+        if (estDynamique(e) || (estElectronique(e.kind) && !estDecor(e)) || e.kind == Kind::Diode || e.kind == Kind::Thermistance ||
             e.kind == Kind::Photoresistance || e.kind == Kind::Buzzer) reglages.lycee = true;
     courbeGenerateur = premierGbf(circuit) != nullptr;
     grandeur = courbeGenerateur ? Grandeur::Tension : Grandeur::Charge;
@@ -104,6 +113,7 @@ void App::montageOuvert()
 void App::avancerTemps(double dtReel)
 {
     transitoire = false;
+    if (!pause) tempsSimule += std::min(dtReel, 0.5) * vitesseTemps;
     if (!dependDuTemps(circuit)) {
         if (!courbe.empty()) effacerCourbe();
         return;
@@ -115,6 +125,7 @@ void App::avancerTemps(double dtReel)
 
     const std::vector<std::string> dejaDits = diag.messages;
     diag = avancer(circuit, dt);
+    const bool bouge = enMouvement(circuit);
     for (const std::string& m : diag.messages)
         if (std::find(dejaDits.begin(), dejaDits.end(), m) == dejaDits.end()) note(m);
 
@@ -122,6 +133,7 @@ void App::avancerTemps(double dtReel)
     const bool peine = diag.pas > 40 || (gbf && gbf->valeur2 * dt > 0.1);
     tropRapide = peine ? tropRapide + 1 : 0;
     noterCourbe(dt);
+    transitoire = transitoire || bouge;
 }
 
 void App::noterCourbe(double dt)
@@ -134,7 +146,7 @@ void App::noterCourbe(double dt)
 
     // Régime permanent : plus aucun condensateur ne se charge, plus aucune
     // bobine ne voit son courant varier.
-    bool permanent = !gbf;
+    bool permanent = !gbf && !(glisse(e) && enMouvement(circuit));
     for (const Elem& x : circuit.elems) {
         const bool cond = x.kind == Kind::Condensateur;
         if (!cond && x.kind != Kind::Bobine) continue;
@@ -159,6 +171,10 @@ void App::noterCourbe(double dt)
     p.u = s * (e.kind == Kind::Condensateur ? e.uC : e.u);
     p.q = e.kind == Kind::Condensateur ? p.u * e.valeur : 0.0;
     p.i = s * e.i;
+    p.x = e.x;
+    p.v = e.v;
+    p.x2 = e.x2;
+    p.v2 = e.v2;
     p.g = gen ? -gen->u : 0.0;
     p.rupture = (dt <= 0.0);
 
@@ -166,7 +182,8 @@ void App::noterCourbe(double dt)
     // passe à réfléchir écraserait la partie intéressante sur la gauche.
     if (permanent && !courbe.empty()) {
         const PointCourbe& d = courbe.back();
-        if (std::fabs(p.u - d.u) <= 1e-3 * std::max(1e-3, std::fabs(d.u)) && std::fabs(p.i - d.i) <= 1e-3 * std::fabs(d.i) + 1e-9) return;
+        if (glisse(e) && p.x == d.x) return;
+        if (!glisse(e) && std::fabs(p.u - d.u) <= 1e-3 * std::max(1e-3, std::fabs(d.u)) && std::fabs(p.i - d.i) <= 1e-3 * std::fabs(d.i) + 1e-9) return;
     }
     transitoire = true;
     tempsCourbe += dt;
@@ -194,7 +211,7 @@ void panneauCourbe(App& app)
     ImGui::Begin("Courbe");
     if (!dependDuTemps(app.circuit)) {
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("Pose un condensateur, une bobine ou un GBF, ou ouvre un montage « Lycée » de la Bibliothèque : "
+        ImGui::TextDisabled("Pose un condensateur, une bobine, un GBF ou une masse, ou ouvre un montage « Lycée » de la Bibliothèque : "
                             "la courbe en fonction du temps se tracera ici.");
         ImGui::PopTextWrapPos();
         ImGui::End();
@@ -202,12 +219,16 @@ void panneauCourbe(App& app)
     }
     const int index = app.indiceCourbe();
     if (index < 0) {
-        ImGui::TextDisabled("Ajoute un condensateur, une bobine ou une résistance.");
+        ImGui::TextDisabled("Ajoute un condensateur, une bobine, une résistance ou une masse.");
         ImGui::End();
         return;
     }
     const Elem& e = app.circuit.elems[index];
     const bool condensateur = e.kind == Kind::Condensateur;
+    const bool meca = glisse(e);
+    const bool deplacement = app.grandeur == Grandeur::Position || app.grandeur == Grandeur::Vitesse;
+    if (meca && !deplacement) app.grandeur = Grandeur::Position;
+    if (!meca && deplacement) app.grandeur = Grandeur::Tension;
     if (!condensateur && app.grandeur == Grandeur::Charge) app.grandeur = Grandeur::Tension;
 
     // ── Réglages ─────────────────────────────────────────────────────────
@@ -218,20 +239,21 @@ void panneauCourbe(App& app)
         if (ImGui::GetContentRegionAvail().x < largeur) ImGui::NewLine();
     };
     if (ImGui::Button("Recommencer")) app.recommencer();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Décharge le condensateur et reprend à t = 0");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Décharge les condensateurs, ramène les masses à gauche et reprend à t = 0");
     suite(em * 5.0f);
     ImGui::SetNextItemWidth(em * 4.5f);
-    if (ImGui::BeginCombo("##dipole", e.nom.c_str())) {
+    if (ImGui::BeginCombo("##dipole", nomDe(e).c_str())) {
         for (const Elem& x : app.circuit.elems)
-            if (etudiable(x.kind) && ImGui::Selectable(x.nom.c_str(), x.nom == e.nom) && x.nom != e.nom) {
+            if (etudiable(x) && ImGui::Selectable(nomDe(x).c_str(), x.nom == e.nom) && x.nom != e.nom) {
                 app.dipoleCourbe = x.nom;
                 app.effacerCourbe();
             }
         ImGui::EndCombo();
     }
-    const struct { const char* nom; Grandeur g; } grandeurs[] = {{"q", Grandeur::Charge}, {"u", Grandeur::Tension}, {"i", Grandeur::Intensite}};
+    const struct { const char* nom; Grandeur g; } grandeurs[] = {{"q", Grandeur::Charge}, {"u", Grandeur::Tension}, {"i", Grandeur::Intensite},
+                                                              {"x", Grandeur::Position}, {"v", Grandeur::Vitesse}};
     for (const auto& g : grandeurs) {
-        if (g.g == Grandeur::Charge && !condensateur) continue;
+        if ((g.g == Grandeur::Charge && !condensateur) || meca != (g.g == Grandeur::Position || g.g == Grandeur::Vitesse)) continue;
         suite(em * 2.5f);
         if (ImGui::RadioButton(g.nom, app.grandeur == g.g)) app.grandeur = g.g;
     }
@@ -262,22 +284,24 @@ void panneauCourbe(App& app)
     // ── Repère ───────────────────────────────────────────────────────────
     const std::vector<PointCourbe>& pts = app.courbe;
     const Grandeur g = app.grandeur;
-    const bool generateur = g == Grandeur::Tension && app.courbeGenerateur;
+    const bool second = e.kind == Kind::Boitier && e.modele == Modele::Chariots;      // sa courbe, en bleu
+    const bool generateur = (g == Grandeur::Tension && app.courbeGenerateur) || second;
+    auto autre = [&](const PointCourbe& p) { return !second ? p.g : g == Grandeur::Vitesse ? p.v2 : p.x2; };
     const Elem* gbf = premierGbf(app.circuit);
 
     double haut = 0, bas = 0, tension = 0;
     for (const PointCourbe& p : pts) {
         // Un pic de court-circuit, le temps d'un instant, écraserait tout le reste.
         if (g == Grandeur::Intensite && p.rupture && std::fabs(p.i) > 1.0) continue;
-        haut = std::max({haut, lire(p, g), generateur ? p.g : 0.0});
-        bas  = std::min({bas,  lire(p, g), generateur ? p.g : 0.0});
+        haut = std::max({haut, lire(p, g), generateur ? autre(p) : 0.0});
+        bas  = std::min({bas,  lire(p, g), generateur ? autre(p) : 0.0});
     }
     // La tension du générateur annonce la hauteur finale : l'échelle ne saute pas.
     for (const Elem& x : app.circuit.elems) if (estGenerateur(x.kind)) tension = std::max(tension, x.valeur);
     if (g == Grandeur::Tension) haut = std::max(haut, tension);
     if (g == Grandeur::Charge)  haut = std::max(haut, tension * e.valeur);
-    if (gbf && g != Grandeur::Intensite) bas = std::min(bas, -haut);
-    if (haut - bas < 1e-12) haut = g == Grandeur::Intensite ? 1e-3 : g == Grandeur::Charge ? 1e-6 : 1.0;
+    if (gbf && !meca && g != Grandeur::Intensite) bas = std::min(bas, -haut);
+    if (haut - bas < 1e-12) haut = g == Grandeur::Intensite ? 1e-3 : g == Grandeur::Charge ? 1e-6 : meca ? 0.01 : 1.0;
 
     const double tFin = gbf ? std::max(app.tempsCourbe, fenetreGbf(*gbf)) : std::max(app.tempsCourbe, 10.0 * app.vitesseTemps);
     const double tDebut = gbf ? tFin - fenetreGbf(*gbf) : 0.0;
@@ -302,7 +326,7 @@ void panneauCourbe(App& app)
     auto X = [&](double t) { return c1.x + (float)((t - tDebut) / (x1 - tDebut)) * (c2.x - c1.x); };
     auto Y = [&](double v) { return c2.y - (float)((v - y0) / (y1 - y0)) * (c2.y - c1.y); };
 
-    const Unite uy = uniteDe(std::max(std::fabs(y1), std::fabs(y0)), g == Grandeur::Charge ? "C" : g == Grandeur::Tension ? "V" : "A");
+    const Unite uy = uniteDe(std::max(std::fabs(y1), std::fabs(y0)), uniteSi(g));
     const Unite ut = uniteDe(x1 - tDebut, "s");
     for (int k = 0; y0 + k * pasY <= y1 + pasY * 0.01; ++k) {
         const double v = y0 + k * pasY;
@@ -319,9 +343,9 @@ void panneauCourbe(App& app)
     }
     dl->AddLine(ImVec2(c1.x, Y(0)), ImVec2(c2.x, Y(0)), encre, 2.0f);
     dl->AddLine(c1, ImVec2(c1.x, c2.y), encre, 2.0f);
-    const std::string titreY = std::string(g == Grandeur::Charge ? "q" : g == Grandeur::Tension ? "u" : "i") + " (" + uy.nom + ")  " + e.nom;
+    const std::string titreY = std::string(symbole(g)) + " (" + uy.nom + ")  " + nomDe(e);
     dl->AddText(ImVec2(o.x + 2, o.y), rouge, titreY.c_str());
-    if (generateur) dl->AddText(ImVec2(o.x + 2 + ImGui::CalcTextSize(titreY.c_str()).x + em, o.y), bleu, "générateur");
+    if (generateur) dl->AddText(ImVec2(o.x + 2 + ImGui::CalcTextSize(titreY.c_str()).x + em, o.y), bleu, second ? "chariot de droite" : "générateur");
     const std::string titreT = "t (" + ut.nom + ")";
     dl->AddText(ImVec2(o.x + taille.x - ImGui::CalcTextSize(titreT.c_str()).x - 2, c2.y + 3), encre, titreT.c_str());
 
@@ -331,7 +355,7 @@ void panneauCourbe(App& app)
     auto tracer = [&](bool gen, ImU32 col) {
         ligne.clear();
         for (const PointCourbe& p : pts) {
-            const ImVec2 q(X(p.t), std::clamp(Y(gen ? p.g : lire(p, g)), c1.y - 50.0f, c2.y + 50.0f));
+            const ImVec2 q(X(p.t), std::clamp(Y(gen ? autre(p) : lire(p, g)), c1.y - 50.0f, c2.y + 50.0f));
             // Inutile d'empiler des points dans le même pixel.
             if (ligne.size() > 1 && std::fabs(q.x - ligne.back().x) < 0.5f && std::fabs(q.y - ligne.back().y) < 0.5f) continue;
             ligne.push_back(q);
@@ -394,7 +418,8 @@ void panneauCourbe(App& app)
         dl->AddLine(ImVec2(p.x, c1.y), ImVec2(p.x, c2.y), IM_COL32(24, 30, 38, 110));
         dl->AddLine(ImVec2(c1.x, p.y), ImVec2(c2.x, p.y), IM_COL32(24, 30, 38, 110));
         const std::string lu = "t = " + fmtDureeCourte(t) + "   " + (g == Grandeur::Charge ? "q = " + fmtCharge(v) :
-                               g == Grandeur::Tension ? "u = " + fmtTension(v) : "i = " + fmtIntensite(v));
+                               g == Grandeur::Tension ? "u = " + fmtTension(v) : g == Grandeur::Intensite ? "i = " + fmtIntensite(v) :
+                               std::string(symbole(g)) + " = " + fmtCourt(v * 1000, 1) + (g == Grandeur::Position ? " mm" : " mm/s"));
         const ImVec2 d = ImGui::CalcTextSize(lu.c_str());
         ImVec2 b(std::min(p.x + 10, c2.x - d.x - 10), p.y - d.y - 12);
         b.x = std::max(b.x, c1.x);

@@ -4,16 +4,21 @@
 // le § 11 du cahier des charges. Si l'un d'eux tombe, une valeur affichée à
 // l'élève est devenue fausse : c'est le seul test qui compte vraiment.
 #include "Circuit.h"
+#include "Ckt.h"
 #include "Couleurs.h"
 #include "Exemples.h"
 #include "Format.h"
+#include "Oscillo.h"
 #include "Serialize.h"
 #include "Solver.h"
+#include "Son.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -49,6 +54,116 @@ Elem faire(Kind k, Pt a, Pt b, double v = 0, double v2 = 0)
     e.kind = k; e.a = a; e.b = b; e.valeur = v; e.valeur2 = v2;
     return e;
 }
+
+// Écrit un petit fichier .CKT, avec les seuls enregistrements dont les tests ont besoin.
+struct EcrivainCkt {
+    int version;
+    std::string s;
+    void mot(int v) { s += (char)(v & 255); s += (char)(v >> 8 & 255); }
+    void reel(double v) { char o[8]; std::memcpy(o, &v, 8); s.append(o, 8); }
+    void vide(int n) { s.append(n, '\0'); }
+    void texte(const std::string& t) { s += (char)t.size(); s += t; }
+    void classe(const char* nom) { mot(0xFFFF); mot(1); mot((int)std::strlen(nom)); s += nom; }
+    void cadre(int x1, int y1, int x2, int y2, bool enfants = true) { if (enfants) mot(0); mot(x1); mot(y1); mot(x2); mot(y2); mot(0); if (version >= 4) mot(0); }
+    void debut() { classe("CCircuit"); classe("CSerializeHack"); vide(10); mot(version); }
+    void borne(int x, int y, double volts, double amperes = 0)          // tournée vers le haut, en cases
+    {
+        classe("CTerminal");
+        cadre(x * 8, y * 8, x * 8 + 1, y * 8 + 8);
+        mot(0); if (version < 4) mot(0); mot(0); mot(0);
+        reel(volts); reel(amperes);
+        if (version >= 4) mot(0);
+    }
+    void axe(int x, int y, int sens, double vitesse, double position)   // borne mécanique, en pixels
+    {
+        classe("CMechTerm");
+        reel(0); reel(position); reel(0); reel(0); mot(0); vide(8); mot(0);
+        cadre(x, y, x + 5, y + 5, false);
+        mot(sens); if (version < 4) mot(0); mot(0); mot(0);
+        reel(vitesse); reel(0);
+        if (version >= 4) mot(0);
+    }
+    void valeur(double v, double m)
+    {
+        classe("CValue");
+        cadre(0, 0, 8, 8);
+        texte("x"); vide(6); reel(v); reel(m); vide(1);
+        if (version >= 4) { texte("ohm"); mot(0); } else vide(1);
+    }
+    void finComposant(int etat = 0) { cadre(0, 0, 80, 80); vide(6); mot(etat); if (version >= 4) vide(10); }
+    void fil(int x1, int y1, int x2, int y2) { classe("CWire"); cadre(x1 * 8, y1 * 8, x2 * 8 + 1, y2 * 8 + 1); mot(0); if (version < 4) mot(0); mot(0); }
+    void legende(const std::string& t) { classe("CText"); cadre(0, 0, 80, 16); texte(t); vide(6); }
+};
+
+// Une pile de 9 V, une résistance de 450 ohms, un interrupteur ouvert suivi d'un fil en l'air.
+std::string petitCkt(int version)
+{
+    EcrivainCkt f{version, {}};
+    f.debut();
+    f.classe("CPart"); f.legende("  Loi d'Ohm\n\xE9l\xE8ve"); f.cadre(0, 0, 0, 0);
+    f.classe("CPart");
+    f.classe("CBattery9V"); f.borne(10, 10, 9); f.borne(10, 20, 0); f.valeur(9, 1); f.finComposant();
+    f.classe("CResistor"); f.borne(20, 10, 9); f.borne(20, 20, 0); f.valeur(0.45, 1000); f.finComposant();
+    f.classe("CSPST"); f.borne(20, 10, 9); f.borne(30, 10, 0); f.finComposant(0);
+    f.classe("CMystere"); f.borne(50, 50, 0); f.borne(60, 50, 0); f.finComposant();
+    f.cadre(0, 0, 0, 0);
+    f.classe("CPart");
+    f.fil(10, 10, 20, 10); f.fil(10, 20, 20, 20); f.fil(30, 10, 40, 10);
+    f.cadre(0, 0, 0, 0);
+    f.classe("CPart"); f.cadre(0, 0, 0, 0);
+    return f.s;
+}
+
+// Force de 2 N, active vers la droite, sur une masse de 4 kg (version 3).
+std::string cktMecanique()
+{
+    EcrivainCkt f{3, {}};
+    f.debut();
+    f.classe("CPart"); f.cadre(0, 0, 0, 0);
+    f.classe("CPart");
+    f.classe("CForce"); f.axe(100, 80, 3, 0.01, 0); f.valeur(2, 1); f.cadre(72, 68, 96, 92); f.vide(8); f.mot(1);
+    f.classe("CMassComp"); f.axe(104, 80, 2, 0.01, 0); f.axe(348, 80, 3, 0.01, 0); f.cadre(108, 66, 348, 94); f.vide(8); f.reel(4); f.reel(0.01);
+    f.cadre(0, 0, 0, 0);
+    f.classe("CPart"); f.cadre(0, 0, 0, 0);
+    f.classe("CPart"); f.cadre(0, 0, 0, 0);
+    return f.s;
+}
+
+// Boîtier de la barre, posé à cet endroit.
+Elem neuf(Modele m, Pt ou, double v = -1)
+{
+    Elem e = boitierNeuf(m, 1);
+    e.a = ou;
+    e.b = {ou.x + 1, ou.y};
+    if (v >= 0) e.valeur = v;
+    return e;
+}
+void laisser(Circuit& c, double duree) { for (int k = 0; k < (int)std::lround(duree * 60); ++k) avancer(c, 1.0 / 60); }
+
+Elem puce(Modele m, const std::vector<Pt>& pattes, double v = 0, double v2 = 0)
+{
+    Elem e = faire(Kind::Boitier, pattes[0], {pattes[0].x + 1, pattes[0].y}, v, v2);
+    e.modele = m;
+    for (Pt p : pattes) e.pattes.push_back({p.x - pattes[0].x, p.y - pattes[0].y});
+    e.coin2 = {4, 4};
+    return e;
+}
+
+// Un composant logique seul, chaque entrée tenue par sa propre alimentation.
+struct Banc {
+    Circuit c;
+    Banc(Modele m, int pattes, int entrees)
+    {
+        std::vector<Pt> p;
+        for (int k = 0; k < pattes; ++k) p.push_back({4 * k, 0});
+        c.ajouter(puce(m, p));
+        for (int k = 0; k < entrees; ++k) c.ajouter(puce(Modele::Source, {{4 * k, 0}}, 0));
+        resoudre(c);
+    }
+    void met(int entree, bool un) { c.elems[1 + entree].valeur = un ? 5 : 0; resoudre(c); }
+    void impulsion(int entree) { met(entree, true); met(entree, false); }
+    int etat() const { return c.elems[0].etat; }
+};
 
 // Boucle minimale : une pile et un dipôle, reliés par deux fils.
 Circuit boucle(double tension, Kind kind, double valeur, double valeur2 = 0)
@@ -1231,6 +1346,527 @@ int main()
             o.ajouter(faire(Kind::Fil, {4, 4}, {0, 4}));
             o.ajouter(faire(Kind::Fil, {0, 4}, {0, 0}));
             verifieVrai("Porte NON rebouclee : instable", resoudre(o).instable, true);
+        }
+    }
+
+    std::printf("\n-- Fichiers de Crocodile Clips --\n");
+    for (int version : {3, 4}) {
+        const std::string v = "CKT v" + std::to_string(version) + " : ", octets = petitCkt(version);
+        Circuit c;
+        std::string erreur, note;
+        verifieVrai(v + "s'ouvre", depuisOctets(c, octets, erreur, note), true);
+        verifieVrai(v + "le composant inconnu est signale", note.find("Mystere") != std::string::npos, true);
+        resoudre(c);
+        const Elem* r = premier(c, Kind::Resistance);
+        const Elem* k = premier(c, Kind::Interrupteur);
+        const Elem* t = nullptr;
+        for (const Elem& e : c.elems) if (e.kind == Kind::Boitier && e.modele == Modele::Texte) t = &e;
+        verifieVrai(v + "tous les composants", r && k && t, true);
+        if (!r || !k || !t) continue;
+        verifie(v + "courant dans R", std::fabs(r->i) * 1e3, 20, 1e-3, "mA");
+        verifie(v + "fil en l'air a 0 V", std::fabs(k->u), 9, 1e-2, "V");
+        verifieVrai(v + "texte et accents", t->nom == "  Loi d'Ohm\nélève", true);
+        Circuit relu;
+        verifieVrai(v + "enregistre en .croc puis relu", depuisTexte(relu, versTexte(c), erreur) && versTexte(relu) == versTexte(c) &&
+                    relu.elems.size() == c.elems.size() && relu.finesse == 2, true);
+        const std::string avant = versTexte(c);
+        bool refuse = true;
+        for (std::size_t n = 0; n < octets.size(); ++n) refuse = refuse && !depuisOctets(c, octets.substr(0, n), erreur, note);
+        verifieVrai(v + "fichier coupe : refuse, montage intact", refuse && versTexte(c) == avant, true);
+    }
+    {
+        Banc n(Modele::Compteur10, 7, 3);
+        n.met(0, true);
+        for (int k = 0; k < 12; ++k) n.impulsion(1);
+        verifie("Compteur decimal : 12 impulsions", n.etat(), 2, 0);
+        n.met(2, true);
+        verifie("Compteur decimal : remise a zero", n.etat(), 0, 0);
+        Banc b(Modele::Compteur16, 7, 3);
+        b.met(0, true);
+        for (int k = 0; k < 12; ++k) b.impulsion(1);
+        verifie("Compteur binaire : 12 impulsions", b.etat(), 12, 0);
+        Banc d(Modele::BasculeD, 4, 2);
+        d.met(0, true);
+        verifie("Bascule D : attend l'horloge", d.etat(), 0, 0);
+        d.impulsion(1);
+        d.met(0, false);
+        verifie("Bascule D : memorise", d.etat(), 1, 0);
+        Banc j(Modele::BasculeJK, 7, 5);
+        j.met(1, true); j.met(3, true);
+        j.impulsion(2);
+        verifie("Bascule JK : J = K = 1, change", j.etat(), 1, 0);
+        j.impulsion(2);
+        verifie("Bascule JK : rechange", j.etat(), 0, 0);
+        Banc r(Modele::BasculeRS, 4, 2);
+        r.impulsion(0);
+        verifie("Bascule RS : S memorise", r.etat(), 1, 0);
+        r.impulsion(1);
+        verifie("Bascule RS : R efface", r.etat(), 0, 0);
+    }
+    {
+        Circuit c;                                         // bobine, bobine, commun, repos, travail
+        c.ajouter(puce(Modele::Relais, {{0, 0}, {0, 8}, {8, 0}, {12, 0}, {16, 0}}, 100, 4));
+        c.ajouter(puce(Modele::Source, {{0, 0}}, 9));
+        c.ajouter(puce(Modele::Source, {{0, 8}}, 0));
+        resoudre(c);
+        verifie("Relais : colle a 9 V", c.elems[0].etat, 1, 0);
+        c.elems[1].valeur = 0;
+        resoudre(c);
+        verifie("Relais : retombe", c.elems[0].etat, 0, 0);
+    }
+    {
+        Circuit c;
+        c.ajouter(puce(Modele::Transformateur, {{0, 0}, {0, 8}, {8, 0}, {8, 8}}, 2));
+        c.ajouter(puce(Modele::Source, {{0, 0}}, 10));
+        c.ajouter(puce(Modele::Source, {{0, 8}}, 0));
+        c.ajouter(faire(Kind::Resistance, {8, 0}, {8, 8}, 100));
+        resoudre(c);
+        verifie("Transformateur 2:1", std::fabs(c.elems[3].u), 5, 0.01, "V");
+    }
+    {
+        Circuit c;                                         // anode, gâchette, cathode
+        c.ajouter(puce(Modele::Thyristor, {{0, 0}, {4, 4}, {0, 8}}));
+        c.ajouter(puce(Modele::Source, {{0, -8}}, 9));
+        c.ajouter(faire(Kind::Resistance, {0, -8}, {0, 0}, 100));
+        c.ajouter(puce(Modele::Source, {{0, 8}}, 0));
+        c.ajouter(puce(Modele::Source, {{12, 4}}, 0));
+        c.ajouter(faire(Kind::Resistance, {12, 4}, {4, 4}, 1000));
+        resoudre(c);
+        verifieVrai("Thyristor : bloque", std::fabs(c.elems[2].i) < 1e-4, true);
+        c.elems[4].valeur = 9;
+        resoudre(c);
+        c.elems[4].valeur = 0;
+        resoudre(c);
+        verifieVrai("Thyristor : reste amorce sans gachette", std::fabs(c.elems[2].i) > 0.05, true);
+    }
+    {
+        // V+, RAZ, décharge, seuil, déclenchement, 0 V, commande, sortie.
+        Circuit c;
+        c.ajouter(puce(Modele::Ne555, {{0, 0}, {4, 0}, {8, 0}, {12, 0}, {16, 0}, {20, 0}, {24, 0}, {28, 0}}));
+        c.ajouter(puce(Modele::Source, {{0, 0}}, 9));
+        c.ajouter(faire(Kind::Fil, {0, 0}, {4, 0}));
+        c.ajouter(puce(Modele::Source, {{20, 0}}, 0));
+        c.ajouter(faire(Kind::Resistance, {4, 0}, {8, 0}, 1e4));
+        c.ajouter(faire(Kind::Resistance, {8, 0}, {12, 0}, 1e4));
+        c.ajouter(faire(Kind::Fil, {12, 0}, {16, 0}));
+        c.ajouter(faire(Kind::Condensateur, {16, 0}, {20, 0}, 1e-5));
+        resoudre(c);
+        int montees = 0, avant = c.elems[0].etat;
+        for (int k = 0; k < 2150; ++k) {
+            avancer(c, 1e-3);
+            montees += c.elems[0].etat && !avant;
+            avant = c.elems[0].etat;
+        }
+        verifie("555 astable : 0,29 s puis 0,69 (R1+2 R2) C par periode", montees, 9, 0);
+    }
+    {
+        Circuit c;                                         // PNP : émetteur (b) au +, base tirée vers le 0 V
+        Elem q = faire(Kind::Transistor, {0, 4}, {0, 0}, 100, 1);
+        const Pt base = troisiemeBorne(q);
+        c.ajouter(q);
+        c.ajouter(puce(Modele::Source, {{0, 0}}, 9));
+        c.ajouter(faire(Kind::Resistance, {0, 4}, {0, 12}, 100));
+        c.ajouter(puce(Modele::Source, {{0, 12}}, 0));
+        c.ajouter(faire(Kind::Resistance, base, {base.x - 8, base.y}, 1e5));
+        c.ajouter(puce(Modele::Source, {{base.x - 8, base.y}}, 0));
+        resoudre(c);
+        verifie("PNP : IC = 100 IB", std::fabs(c.elems[2].i) * 1e3, 8.3, 0.1, "mA");
+    }
+
+    std::printf("\nBoîtiers de la barre\n");
+    {
+        int faux = 0, combien = 0;
+        for (int m = (int)Modele::Source; m < (int)Modele::COUNT; ++m) {
+            if ((Modele)m == Modele::Inverseur) continue;            // il a son propre dipôle
+            for (int finesse : {1, 2}) {
+                const Elem e = boitierNeuf((Modele)m, finesse);
+                ++combien;
+                if (!pattesCorrectes(e) || e.pattes.empty() || e.coin1 == e.coin2) ++faux;
+                for (std::size_t i = 0; i < e.pattes.size(); ++i)
+                    for (std::size_t j = 0; j < i; ++j) if (e.pattes[i] == e.pattes[j]) ++faux;
+            }
+        }
+        verifie("Tous ont leurs bornes, toutes distinctes", faux, 0, 0);
+        verifieVrai("Il y en a une trentaine", combien >= 60, true);
+        int derive = 0, retour = 0;                        // tourner sur place, et revenir après quatre quarts de tour
+        for (int m = (int)Modele::Source; m < (int)Modele::COUNT; ++m) {
+            if ((Modele)m == Modele::Inverseur) continue;
+            Elem e = boitierNeuf((Modele)m, 1);
+            const Pt depart = e.a;
+            auto centre = [&]() { return std::pair<int, int>{4 * e.a.x + e.coin1.x + e.coin2.x, 4 * e.a.y + e.coin1.y + e.coin2.y}; };
+            const auto c0 = centre();
+            for (int k = 0; k < 4; ++k) {
+                const Pt c1 = e.coin1, c2 = e.coin2;
+                tourner(e);
+                recentrer(e, c1, c2, 1);
+                derive = std::max({derive, std::abs(centre().first - c0.first), std::abs(centre().second - c0.second)});
+            }
+            if (e.a != depart) ++retour;
+        }
+        verifieVrai("Tourner : chacun reste sur place, a un pas pres", derive <= 4, true);
+        verifie("Tourner : quatre fois, retour au depart", retour, 0, 0);
+    }
+    {
+        Circuit c;                                         // l'aide de l'original : 4 V pour coller, 2 V pour décoller
+        c.ajouter(neuf(Modele::Relais, {0, 0}));
+        c.ajouter(puce(Modele::Source, {{0, 0}}, 0));
+        c.ajouter(puce(Modele::Source, {{0, 4}}, 0));
+        const double essais[][2] = {{3.9, 0}, {4.1, 1}, {2.1, 1}, {1.9, 0}};
+        for (const auto& x : essais) {
+            c.elems[1].valeur = x[0];
+            resoudre(c);
+            verifie("Relais neuf a " + fmtTension(x[0]), c.elems[0].etat, x[1], 0);
+        }
+    }
+
+    std::printf("\nMécanique\n");
+    {
+        Circuit c;                                         // F = m a, puis plus de force : vitesse constante
+        c.ajouter(neuf(Modele::Masse, {0, 0}, 2));
+        Elem f = neuf(Modele::Force, {0, 0}, 0.01);
+        f.etat = 1;
+        c.ajouter(f);
+        resoudre(c);
+        laisser(c, 1);
+        verifie("Masse : v = F t / m", c.elems[0].v * 1e3, 5.0, 0.01, "mm/s");
+        verifie("Masse : x = F t2 / 2 m", c.elems[0].x * 1e3, 2.5, 0.02, "mm");
+        c.elems[1].etat = 0;
+        laisser(c, 1);
+        verifie("Masse : sans force, elle garde sa vitesse", c.elems[0].v * 1e3, 5.0, 0.01, "mm/s");
+        laisser(c, 20);
+        verifie("Masse : arretee par la butee", c.elems[0].v, 0, 1e-12);
+        verifie("Masse : au bout de sa course", c.elems[0].x, butees(c.elems[0]).second, 1e-9);
+        Circuit lu;
+        std::string erreur;
+        c.elems[0].v = 0.0125;
+        verifieVrai("Masse : le .croc se relit", depuisTexte(lu, versTexte(c), erreur), true);
+        verifieVrai("Masse : position et vitesse gardees", lu.elems.size() == 2 && lu.elems[0].x == c.elems[0].x && lu.elems[0].v == 0.0125, true);
+        const std::string t = versTexte(c);
+        std::string casse = t;
+        casse.replace(casse.find(" 2 0 "), 5, " 0 0 ");
+        verifieVrai("Masse nulle : fichier refuse", depuisTexte(lu, casse, erreur), false);
+    }
+    {
+        Circuit c;                                         // ressort et masse : T = 2 pi racine(m / k)
+        c.ajouter(neuf(Modele::Masse, {0, 0}, 1));
+        c.ajouter(neuf(Modele::Ressort, {12, 0}, 40));
+        c.elems[0].x = 0.012;
+        c.elems[1].x = 0.004;
+        resoudre(c);
+        double maxi = 0;
+        int passages = 0;
+        double avant = c.elems[1].x;
+        for (int k = 0; k < 600; ++k) {
+            avancer(c, 1.0 / 60);
+            passages += avant < 0 && c.elems[1].x >= 0;
+            avant = c.elems[1].x;
+            if (k > 500) maxi = std::max(maxi, c.elems[1].x);
+        }
+        verifie("Ressort : 10 oscillations en 10 s (T = 0,993 s)", passages, 10, 0);
+        verifie("Ressort : il ne perd pas d'energie", maxi * 1e3, 4.0, 0.1, "mm");
+    }
+    {
+        Circuit c;                                         // loi de Hooke, sans masse
+        c.ajouter(neuf(Modele::Ressort, {0, 0}, 2));
+        Elem f = neuf(Modele::Force, {0, 0}, 0.01);
+        f.etat = 3;
+        c.ajouter(f);
+        resoudre(c);
+        laisser(c, 2);
+        verifie("Ressort : x = F / k, etire", c.elems[0].x * 1e3, -5.0, 0.01, "mm");
+    }
+    for (int choc = 0; choc < 3; ++choc) {
+        Circuit c;
+        c.ajouter(neuf(Modele::Chariots, {0, 0}, 2));
+        Elem& e = c.elems[0];
+        e.etat = choc;
+        e.x2 = 0.03;
+        e.v = 0.03;
+        resoudre(c);
+        laisser(c, 1.35);
+        const double p = 2 * c.elems[0].v + c.elems[0].v2, ec = c.elems[0].v * c.elems[0].v + 0.5 * c.elems[0].v2 * c.elems[0].v2;
+        const std::string nom = choc == 0 ? "Choc elastique" : choc == 1 ? "Choc mou" : "Choc sur ressort";
+        verifie(nom + " : quantite de mouvement gardee", p * 1e3, 60, 0.1, "g.m/s");
+        verifie(nom + " : energie", ec * 1e6, choc == 1 ? 600 : 900, 10, "uJ");
+    }
+    {
+        Circuit c;                                         // moteur à 60 tr/min, petite roue 8 dents, grande roue 16
+        c.ajouter(neuf(Modele::Engrenages, {0, 0}));
+        c.ajouter(neuf(Modele::MoteurVitesse, {0, 0}, 60));
+        const Elem roue = c.elems[0];
+        c.ajouter(neuf(Modele::Volant, {roue.pattes[3].x, roue.pattes[3].y}));
+        resoudre(c);
+        laisser(c, 2);
+        verifie("Engrenage : la grande roue tourne deux fois moins vite, en sens contraire", c.elems[2].v / c.elems[1].v, -0.5, 1e-9);
+        verifie("Engrenage : 30 tr/min", std::fabs(c.elems[2].v) * 60 / 6.283185, 30, 0.01, "tr/min");
+    }
+    {
+        Circuit c;                                         // moteur de 6 V à vide
+        c.ajouter(neuf(Modele::MoteurCC, {0, 0}));
+        c.ajouter(puce(Modele::Source, {{0, 0}}, 6));
+        c.ajouter(puce(Modele::Source, {{0, 4}}, 0));
+        resoudre(c);
+        verifie("Moteur : 1,86 A au demarrage", c.elems[0].iPattes[0], 1.86, 0.01, "A");
+        laisser(c, 5);
+        verifie("Moteur a vide : environ 0,3 A", c.elems[0].iPattes[0], 0.3, 0.02, "A");
+        verifie("Moteur a vide : environ 9000 tr/min", -c.elems[0].v * 60 / 6.283185 / 1000, 9.0, 0.7, "milliers");
+        c.ajouter(neuf(Modele::Volant, {1, 1}, 1e-4));
+        c.ajouter(neuf(Modele::Microrupteur, {20, 20}));
+        resoudre(c);
+        laisser(c, 1);
+        verifieVrai("Moteur et volant : meme axe, meme vitesse", c.elems[3].v == c.elems[0].v, true);
+        verifieVrai("Moteur qui force : il prend plus de courant", c.elems[0].iPattes[0] > 0.3, true);
+    }
+    {
+        Circuit c;                                         // microrupteur poussé par une force
+        c.ajouter(neuf(Modele::Microrupteur, {0, 0}));
+        Elem f = neuf(Modele::Force, {0, 0}, 1);
+        c.ajouter(f);
+        c.ajouter(puce(Modele::Source, {{6, -2}}, 5));
+        c.ajouter(faire(Kind::Resistance, {6, 2}, {6, 6}, 100));
+        c.ajouter(puce(Modele::Source, {{6, 6}}, 0));
+        resoudre(c);
+        laisser(c, 1);
+        verifie("Microrupteur : ouvert", c.elems[3].i, 0, 1e-9, "A");
+        c.elems[1].etat = 1;
+        laisser(c, 2);
+        verifie("Microrupteur pousse : ferme", std::fabs(c.elems[3].i) * 1e3, 50, 0.1, "mA");
+        c.elems[1].etat = 0;
+        laisser(c, 2);
+        verifie("Microrupteur lache : il se rouvre", c.elems[3].i, 0, 1e-9, "A");
+    }
+    {
+        Circuit c;
+        RapportCkt r;
+        std::string erreur;
+        verifieVrai("CKT mecanique : lu", depuisCkt(c, cktMecanique(), r, erreur), true);
+        verifieVrai("CKT mecanique : plus rien d'ignore", r.nonSimules.empty(), true);
+        verifieVrai("CKT mecanique : force de 2 N vers la droite", c.elems.size() == 2 && c.elems[0].valeur == 2 && c.elems[0].etat == 1, true);
+        verifie("CKT mecanique : la masse part du milieu", c.elems.size() == 2 ? c.elems[1].x * 1e3 : -1, 20, 1e-6, "mm");
+        laisser(c, 0.2);
+        verifie("CKT mecanique : elle accelere de 0,5 m/s2", c.elems.back().v * 1e3, 110, 0.5, "mm/s");
+    }
+
+    std::printf("\nSon\n");
+    {
+        Circuit c;
+        c.ajouter(neuf(Modele::HautParleur, {0, 0}));
+        c.ajouter(faire(Kind::Gbf, {0, 1}, {0, 0}, 2, 440));
+        c.elems[1].calibre = 1;
+        resoudre(c);
+        const std::vector<float> s = boucleSonore(c, kTauxSon, 5.0);
+        double e = 0;
+        int passages = 0;
+        for (std::size_t k = 0; k < s.size(); ++k) { e += s[k] * s[k]; passages += s[k] < 0 && s[(k + 1) % s.size()] >= 0; }
+        verifie("La 440 : sa hauteur", s.empty() ? 0 : (double)passages * kTauxSon / s.size(), 440, 1.5, "Hz");
+        verifie("La 440 : sa force", s.empty() ? 0 : std::sqrt(e / s.size()), 1.414, 0.02, "V");
+        verifieVrai("La 440 : la boucle se referme sans saut", !s.empty() && std::fabs(s.front() - s.back()) < 0.3, true);
+        c.elems[1].valeur2 = 1;
+        resoudre(c);
+        verifieVrai("1 Hz : trop grave, rien a jouer", boucleSonore(c, kTauxSon, 5.0).empty(), true);
+    }
+
+    std::printf("\nOscilloscope de paillasse\n");
+    {
+        // Lecture d'une trace : sa tension à une abscisse, et la durée entre deux montées.
+        auto lu = [](const TraceOscillo& t, double x) {
+            for (std::size_t k = 1; k < t.x.size(); ++k)
+                if (t.x[k] >= x && t.x[k] > t.x[k - 1]) return t.v1[k - 1] + (t.v1[k] - t.v1[k - 1]) * (x - t.x[k - 1]) / (t.x[k] - t.x[k - 1]);
+            return -99.0;
+        };
+        auto periode = [](const TraceOscillo& t, double milieu) {
+            std::vector<double> m;
+            for (std::size_t k = 2; k < t.x.size(); ++k) if (t.v1[k - 1] < milieu && t.v1[k] >= milieu) m.push_back(t.x[k]);
+            return m.size() < 2 ? 0.0 : (m.back() - m.front()) / (double)(m.size() - 1);
+        };
+        auto montage = [](double volts, double hertz, int forme) {
+            Circuit c;
+            c.ajouter(faire(Kind::Gbf, {0, 4}, {0, 0}, volts, hertz));
+            c.elems[0].calibre = forme;
+            c.ajouter(faire(Kind::Resistance, {0, 0}, {0, 4}, 1000));
+            c.construireNetlist();
+            resoudre(c);
+            avancer(c, 0.000137);
+            return c;
+        };
+        {
+            Oscillo o;
+            Circuit vide;
+            o.voie[0].source = kSondeCalibration;
+            o.tempsA = 10;                                  // 0,2 ms/div
+            o.suivre(vide, 0.0003, true, 1);
+            verifie("Calibration : une trace", (double)o.traces.size(), 1, 0);
+            verifieVrai("Calibration : synchronisee", o.declenche, true);
+            verifie("Calibration : 1 kHz, soit 5 div", o.traces.empty() ? 0 : periode(o.traces[0], 0.25), 5, 0.03, "div");
+            verifie("Calibration : 0,5 V juste apres la montee", o.traces.empty() ? 0 : lu(o.traces[0], 0.1), 0.5, 1e-6, "V");
+            o.voie[0].couplage = Couplage::CA;
+            o.suivre(vide, 0.0003, false, 1);
+            verifie("Couplage CA : centree sur zero", lu(o.traces[0], 0.1), 0.25, 0.01, "V");
+            o.voie[0].couplage = Couplage::Masse;
+            o.suivre(vide, 0.0003, false, 1);
+            verifie("Couplage GND : ligne de zero", lu(o.traces[0], 0.1), 0, 1e-9, "V");
+            verifieVrai("Couplage GND : plus de synchronisation", o.declenche, false);
+        }
+        {
+            Circuit c = montage(2, 1000, 1);
+            Oscillo o;
+            o.voie[0].source = c.elems[0].nom;
+            o.tempsA = 10;
+            o.suivre(c, 0, true, 1);
+            verifie("Sinusoide : part de zero", lu(o.traces[0], 0.0001), 0, 0.01, "V");
+            verifie("Sinusoide : en montant", lu(o.traces[0], 1.25), 2, 0.01, "V");
+            verifie("Sinusoide : 5 div par periode", periode(o.traces[0], 0), 5, 0.02, "div");
+            verifie("Sinusoide : 2 div de haut a 1 V/div", o.ordonnee(o.traces[0], 63), 2, 0.05, "div");
+            o.descente = true;
+            o.suivre(c, 0, false, 1);
+            verifie("Pente descendante", lu(o.traces[0], 1.25), -2, 0.01, "V");
+            o.descente = false;
+            o.niveau = 0.5;
+            o.suivre(c, 0, false, 1);
+            verifie("Niveau a mi-hauteur : part de 1 V", lu(o.traces[0], 0.0001), 0.98, 0.01, "V");
+            o.niveau = 0;
+            o.tempsA = 7;
+            o.finT = 0.5;                                   // 2 ms/div non etalonne : 4 ms
+            o.suivre(c, 0, false, 1);
+            verifie("Base de temps non etalonnee", periode(o.traces[0], 0), 0.25, 0.01, "div");
+            o.finT = 1;
+            o.tempsA = 8;
+            o.fois10 = true;
+            o.positionX = 0.2;
+            o.suivre(c, 0, false, 1);
+            {
+                std::vector<double> m;
+                const TraceOscillo& t = o.traces[0];
+                for (std::size_t k = 3; k < t.x.size(); ++k) if ((t.v1[k] < 0) != (t.v1[k - 1] < 0)) m.push_back(o.abscisse(t, k));
+                verifie("x10 : une demi-periode occupe 5 div", m.size() == 2 ? m[1] - m[0] : 0, 5, 0.05, "div");
+            }
+            o.positionX = 0;
+            o.fois10 = false;
+            o.horizontal = Horizontal::Alt;
+            o.retardB = 2.25;
+            o.tempsB = 11;                                  // B : 0,1 ms/div
+            o.suivre(c, 0, false, 1);
+            verifie("Base B : deux traces", (double)o.traces.size(), 2, 0);
+            verifie("Base B : part 2,25 div plus loin, au sommet", o.traces.size() == 2 ? lu(o.traces[1], 0.01) : 0, 2, 0.01, "V");
+            verifie("Base B : dix fois plus etalee", o.traces.size() == 2 ? periode(o.traces[1], 0) : 1, 0, 0);
+            o.niveauB = 0;                                  // B attend elle aussi un declenchement
+            o.suivre(c, 0, false, 1);
+            verifie("Base B declenchee : part au passage suivant par zero", o.traces.size() == 2 ? lu(o.traces[1], 0.01) : 9, 0, 0.02, "V");
+            verifie("Base B declenchee : a 3 div", o.traces.size() == 2 ? o.traces[0].debutB : 0, 3, 0.03, "div");
+            o.horizontal = Horizontal::A;
+            o.mode = ModeDecl::Normal;
+            o.niveau = 0.5;                                 // 4 div : jamais atteint
+            o.suivre(c, 0, false, 1);
+            verifie("Normal, niveau trop haut : ecran vide", (double)o.traces.size(), 0, 0);
+            o.mode = ModeDecl::Auto;
+            o.source = SourceDecl::Externe;
+            o.suivre(c, 0, false, 1);
+            verifieVrai("Source externe debranchee : defile", o.declenche, false);
+            verifieVrai("Source externe debranchee : trace visible", !o.traces.empty(), true);
+            o.source = SourceDecl::Vertical;
+            o.marche = false;
+            o.suivre(c, 0, false, 1);
+            verifieVrai("Eteint : plus rien", o.traces.empty(), true);
+        }
+        {
+            Circuit c = montage(2, 1000, 1);
+            c.ajouter(faire(Kind::Gbf, {40, 4}, {40, 0}, 1, 370));
+            c.elems[2].calibre = 1;
+            c.ajouter(faire(Kind::Resistance, {40, 0}, {40, 4}, 1000));
+            resoudre(c);
+            Oscillo o;
+            o.voie[0].source = c.elems[0].nom;
+            o.voie[1].source = c.elems[2].nom;
+            o.voies = Voies::Deux;
+            o.suivre(c, 0, true, 1);
+            bool stable = true;
+            for (int k = 0; k < 5; ++k) {
+                avancer(c, 0.0171);
+                o.suivre(c, 1, false, 1);
+                for (const TraceOscillo& t : o.traces) if (t.eclat > 0.5 && std::fabs(t.voie ? t.v2[1] : t.v1[1]) > 0.05) stable = false;
+            }
+            verifieVrai("ALT, source verticale : deux frequences sans rapport, stables", stable && o.declenche, true);
+            o.voie[1].source = o.voie[0].source;
+            o.partage = Partage::Add;
+            o.suivre(c, 1, false, 1);
+            verifie("ADD : 2 V + 2 V", o.traces.empty() ? 0 : *std::max_element(o.traces.back().v1.begin(), o.traces.back().v1.end()) * 2, 4, 0.01, "V");
+            double sommet = 0;
+            for (std::size_t k = 0; !o.traces.empty() && k < o.traces.back().x.size(); ++k) sommet = std::max(sommet, o.ordonnee(o.traces.back(), k));
+            verifie("ADD : 4 div a 1 V/div", sommet, 4, 0.01, "div");
+            o.voie[1].inverse = true;
+            o.suivre(c, 1, false, 1);
+            double pire = 0;
+            for (const TraceOscillo& t : o.traces) if (t.eclat > 0.5) for (std::size_t k = 0; k < t.x.size(); ++k) pire = std::max(pire, std::fabs(o.ordonnee(t, k)));
+            verifie("ADD et INV : la difference est nulle", pire, 0, 1e-6, "div");
+            o.xy = true;
+            o.voie[1].inverse = false;
+            o.suivre(c, 1, false, 1);
+            double ecart = 0;
+            for (const TraceOscillo& t : o.traces) for (std::size_t k = 0; k < t.x.size(); ++k) ecart = std::max(ecart, std::fabs(o.abscisse(t, k) - 5 - o.ordonnee(t, k)));
+            verifie("X-Y de deux signaux egaux : une diagonale", ecart, 0, 1e-6, "div");
+        }
+        {
+            Circuit c = montage(2, 1000, 4);                // une voix : plusieurs montees par periode
+            Oscillo o;
+            o.voie[0].source = c.elems[0].nom;
+            o.tempsA = 11;
+            o.niveau = 0.3;
+            bool simple = false, multiple = false;
+            for (int k = 0; k <= 20; ++k) {
+                o.retenue = k / 20.0;
+                o.suivre(c, 1, false, 1);
+                (o.traces.size() > 1 ? multiple : simple) = true;
+            }
+            verifieVrai("Retenue : elle peut rendre l'image simple", simple, true);
+            verifieVrai("Retenue : mal reglee, l'image se dedouble", multiple, true);
+        }
+        {
+            Circuit c;                                      // charge d'un condensateur, balayage unique
+            c.ajouter(faire(Kind::Pile, {0, 4}, {0, 0}, 5));
+            Elem k = faire(Kind::Interrupteur, {0, 0}, {4, 0});
+            k.ferme = false;
+            c.ajouter(k);
+            c.ajouter(faire(Kind::Resistance, {4, 0}, {8, 0}, 1000));
+            c.ajouter(faire(Kind::Condensateur, {8, 0}, {8, 4}, 1e-6));
+            c.ajouter(faire(Kind::Fil, {8, 4}, {0, 4}));
+            resoudre(c);
+            Oscillo o;
+            o.voie[0].source = c.elems[3].nom;
+            o.tempsA = 9;                                   // 0,5 ms/div, tau = 1 ms
+            o.niveau = 0.0625;                              // 0,5 V
+            o.armer();
+            for (int i = 0; i < 5; ++i) { avancer(c, 0.016); o.suivre(c, 0.016, i == 0, 1); }
+            verifieVrai("Unique : arme, rien ne se passe", o.arme && o.traces.empty(), true);
+            c.elems[1].ferme = true;
+            resoudre(c);
+            o.suivre(c, 0.016, true, 1);
+            verifieVrai("Unique : parti a la fermeture", !o.arme && o.traces.size() == 1, true);
+            const double t0 = -std::log(1 - 0.1);           // instant ou uC = 0,5 V, en ms
+            verifie("Unique : uC une constante de temps plus loin", o.traces.empty() ? 0 : lu(o.traces[0], 2), 5 * (1 - std::exp(-t0 - 1)), 0.02, "V");
+            for (int i = 0; i < 20; ++i) { avancer(c, 0.016); o.suivre(c, 0.016, false, 1); }
+            verifieVrai("Unique : l'image reste", o.traces.size() == 1, true);
+        }
+        {
+            Circuit c = montage(3, 2, 1);                   // 2 Hz a 0,1 s/div : le spot se suit a l'oeil
+            Oscillo o;
+            o.voie[0].source = c.elems[0].nom;
+            o.tempsA = 2;
+            for (int k = 0; k < 190; ++k) { avancer(c, 1.0 / 60); o.suivre(c, 1.0 / 60, k == 0, 1); }
+            const TraceOscillo* pleine = nullptr;
+            for (const TraceOscillo& t : o.traces) if (!t.x.empty() && t.x.back() >= 9.9) pleine = &t;
+            verifieVrai("Balayage lent : un passage complet, synchronise", pleine && o.declenche, true);
+            verifie("Balayage lent : 5 div par periode", pleine ? periode(*pleine, 0) : 0, 5, 0.06, "div");
+        }
+        {
+            Circuit c = montage(2, 1000, 1);
+            Oscillo o;
+            o.voie[0].source = c.elems[0].nom;
+            o.autoregler(c);
+            verifie("Reglage automatique : 1 V/div", o.voltsDiv(0), 1, 0, "V");
+            verifie("Reglage automatique : 0,5 ms/div", o.dureeA() * 1e3, 0.5, 1e-9, "ms");
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int k = 0; k < 10; ++k) { o.descente = k % 2; o.suivre(c, 0, false, 1); }
+            std::printf("        -> acquisition : %.1f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 10);
         }
     }
 

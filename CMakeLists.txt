@@ -28,6 +28,12 @@ set(CROCELEC_SOURCES
     src/main.cpp
     src/App.cpp
     src/Circuit.cpp
+    src/Boitier.cpp
+    src/Mecanique.cpp
+    src/Signal.cpp
+    src/Oscillo.cpp
+    src/Ckt.cpp
+    src/Son.cpp
     src/Solver.cpp
     src/Schematic.cpp
     src/Panels.cpp
@@ -35,6 +41,7 @@ set(CROCELEC_SOURCES
     src/Instruments.cpp
     src/Courbe.cpp
     src/Labo.cpp
+    src/FaceOscillo.cpp
     src/Export.cpp
     src/Multimetre.cpp
     src/Exemples.cpp
@@ -82,7 +89,7 @@ else()
 endif()
 
 if(APPLE)
-    target_link_libraries(crocelec PRIVATE "-framework Cocoa" "-framework IOKit" "-framework CoreVideo")
+    target_link_libraries(crocelec PRIVATE "-framework Cocoa" "-framework IOKit" "-framework CoreVideo" "-framework AudioToolbox")
 endif()
 
 endif() # EMSCRIPTEN
@@ -100,6 +107,11 @@ enable_testing()
 add_executable(crocelec_tests
     tests/test_solveur.cpp
     src/Circuit.cpp
+    src/Boitier.cpp
+    src/Mecanique.cpp
+    src/Signal.cpp
+    src/Oscillo.cpp
+    src/Ckt.cpp
     src/Solver.cpp
     src/Exemples.cpp
     src/ExemplesMpi.cpp

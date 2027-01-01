@@ -17,6 +17,8 @@ Corrigé le 31/12/2026, avec un test de recette pour ce qui relève du calcul.
 - [x] Consignes de la Bibliothèque à jour ; les TP qui en ont besoin ouvrent le mode complet.
 - [x] « Relever » note le récepteur étudié, même quand on vient de régler la pile.
 - [x] Fichiers `.croc` relus exactement ; réglage de multimètre invalide refusé.
+- [x] Un fil en l'air est à 0 V, et non à mi-chemin entre ses voisins.
+- [x] Fichiers `.CKT` de Crocodile Clips 3 : les 167 montages de la version 3.5 s'ouvrent.
 - [x] Une étiquette ne cache plus le composant voisin si l'autre côté est libre.
 
 ## 2. En classe sur les tablettes
@@ -51,7 +53,8 @@ Essayé le 31/12/2026 sur une Galaxy Tab A 10.1 (SM-T580, Android 8.1, Chrome 13
 - [x] Résistance : **code couleurs** affiché et modifiable.
 - [x] Potentiomètre, diode, buzzer, photorésistance et thermistance (en mode Lycée seulement).
 - [ ] **[prof]** Lesquels montrer aussi au collège ? (§ 6.2 les y prévoit)
-- [ ] Son du buzzer ; force contre-électromotrice du moteur.
+- [x] Son du buzzer et des haut-parleurs (navigateur et Mac ; rien sous Linux ni Windows).
+- [ ] Force contre-électromotrice du moteur simple (celui « avec son axe » l'a).
 - [ ] Couleur de la DEL ; fil résistant (exercice du fil de 100 m).
 
 ### Mesures et lois
@@ -98,6 +101,12 @@ Essayé le 31/12/2026 sur une Galaxy Tab A 10.1 (SM-T580, Android 8.1, Chrome 13
 - [ ] Recette : seuil de temps de calcul (3 ms pour 25 dipôles) et manipulation
       aléatoire prolongée sans plantage. (§ 9, critère 14)
 - [ ] Solveur : prévenir quand le calcul ne converge pas (silencieux aujourd'hui). (§ 6.4)
+- [x] Fichiers `.CKT` : mécanique animée, haut-parleur, boîtiers dans la barre d'icônes.
+- [x] Oscilloscope de paillasse, avec tous ses boutons ; essayé au doigt sur la Tab A.
+- [ ] Oscilloscope : sur la tablette, à-coup d'environ 0,4 s avec la base B sur un signal
+      lent mêlé au 1 kHz de la calibration.
+- [ ] Fichiers `.CKT` : 5 montages sur 167 gardent un écart de tension : PR0007, RADIO, SENSORS, Tr0002
+      (0,3 à 0,9 V) et ETAA_P69 (6 V, enregistré juste avant une bascule).
 - [ ] Automatiser l'essai du site dans un navigateur, y compris Chromium 81.
 - [ ] Emscripten : `-sWASM_BIGINT=0` est annoncé obsolète, mais indispensable à
       Chrome 81. Ne pas changer de version sans refaire l'essai.
