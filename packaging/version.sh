@@ -1,4 +1,5 @@
 #!/bin/bash
+# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Affiche la version du projet, lue dans CMakeLists.txt (seule source).
 #   packaging/version.sh           0.1.0
 #   packaging/version.sh v0.1.0    idem, mais échoue si l'étiquette ne correspond pas

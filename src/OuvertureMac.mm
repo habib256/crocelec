@@ -1,3 +1,4 @@
+// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // OuvertureMac.mm — double-clic sur un .croc ou un .ckt dans le Finder.
 //
 // macOS ne donne pas le fichier en argument : il envoie un évènement, que GLFW

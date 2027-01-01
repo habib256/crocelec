@@ -1,3 +1,5 @@
+// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
+
 #include "Png.h"
 
 #include <algorithm>

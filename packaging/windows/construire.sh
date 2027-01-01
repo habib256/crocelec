@@ -1,4 +1,5 @@
 #!/bin/bash
+# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Archive ZIP de CrocElec pour Windows : un seul .exe, sans DLL à côté.
 # À lancer dans Git Bash, avec Visual Studio (C++) et CMake.
 #   packaging/windows/construire.sh             x86_64

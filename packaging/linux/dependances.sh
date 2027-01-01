@@ -1,4 +1,5 @@
 #!/bin/bash
+# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Paquets Debian ou Ubuntu nécessaires à construire.sh (à lancer en root).
 #   packaging/linux/dependances.sh [linux | raspberry]
 set -euo pipefail

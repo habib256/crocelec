@@ -1,3 +1,4 @@
+// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Courbe.cpp — le temps qui passe : charge d'un condensateur, courant dans une
 // bobine, signal d'un GBF, et leur courbe (mode Lycée).
 #include "App.h"

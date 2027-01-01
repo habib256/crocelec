@@ -1,3 +1,4 @@
+// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Schematic.cpp — le canevas : quadrillage, symboles normalisés, animation du
 // courant et édition du montage.
 //

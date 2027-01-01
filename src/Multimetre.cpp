@@ -1,3 +1,4 @@
+// CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 // Multimetre.cpp — le multimètre tel qu'il est sur la paillasse : boîtier,
 // afficheur à cristaux liquides, sélecteur rotatif et trois bornes.
 //

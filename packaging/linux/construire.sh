@@ -1,4 +1,5 @@
 #!/bin/bash
+# CrocElec — © 2026-2027 VERHILLE Arnaud — Licence GNU GPL version 3 (fichier LICENSE)
 # Construit les paquets Linux (.deb, .tar.gz, .AppImage) dans dist/.
 #   packaging/linux/construire.sh              PC x86_64, OpenGL
 #   packaging/linux/construire.sh raspberry    Raspberry Pi 64 bits, OpenGL ES 2
