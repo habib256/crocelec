@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-crocelec">
+    <comment>Montage CrocElec</comment>
+    <sub-class-of type="text/plain"/>
+    <magic priority="60"><match type="string" offset="0" value="crocelec "/></magic>
+    <glob pattern="*.croc"/>
+  </mime-type>
+  <mime-type type="application/x-crocodile-clips">
+    <comment>Montage Crocodile Clips 3</comment>
+    <glob pattern="*.ckt"/>
+  </mime-type>
+</mime-info>

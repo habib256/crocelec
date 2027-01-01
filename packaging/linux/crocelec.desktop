@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=CrocElec
+GenericName=Simulateur de circuits électriques
+Comment=Dessiner un circuit électrique et voir ce qui s'y passe
+Exec=crocelec %f
+Icon=crocelec
+Terminal=false
+Categories=Education;Science;Electricity;
+Keywords=circuit;électricité;physique;lampe;pile;oscilloscope;
+MimeType=application/x-crocelec;application/x-crocodile-clips;
+StartupWMClass=crocelec

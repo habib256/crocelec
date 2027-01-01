@@ -5,8 +5,9 @@
 
 #include "imgui_internal.h"
 
-#ifdef __EMSCRIPTEN__
 #include "Web.h"
+#ifndef CROC_SANS_DISQUE
+#include "Dossiers.h"
 #endif
 
 #include <algorithm>
@@ -21,9 +22,9 @@ namespace {
 const ImVec4 kVert  = ImVec4(0.09f, 0.45f, 0.32f, 1.0f);
 const ImVec4 kRouge = ImVec4(0.72f, 0.19f, 0.12f, 1.0f);
 
-#ifdef __EMSCRIPTEN__
+#ifdef CROC_SANS_DISQUE
 // Le champ qu'on vient de dessiner est touché du doigt : lui n'ouvrirait pas le
-// clavier de la tablette, on le quitte pour la saisie du navigateur.
+// clavier de la tablette, on le quitte pour la saisie du navigateur ou d'Android.
 bool saisieAuDoigt()
 {
     if (!ImGui::IsItemActivated() || !web::tactile()) return false;
@@ -123,7 +124,7 @@ void panneauReleves(App& app)
     char chemin[256];
     std::snprintf(chemin, sizeof chemin, "%s", app.cheminCsv.c_str());
     if (ImGui::InputText("##csv", chemin, sizeof chemin)) app.cheminCsv = chemin;
-#ifdef __EMSCRIPTEN__
+#ifdef CROC_SANS_DISQUE
     if (saisieAuDoigt()) web::demander("csv", "Nom du fichier :", app.cheminCsv, false);
     web::reponse("csv", app.cheminCsv);
 #endif
@@ -144,15 +145,15 @@ void panneauReleves(App& app)
             csv << r.dipole << ';' << fr(r.i) << ';' << fr(r.u) << ';' << fr(r.r) << ';' << fr(r.p) << '\n';
         }
         const std::string lignes = " (" + std::to_string(app.releves.size()) + " lignes).";
-#ifdef __EMSCRIPTEN__
+#ifdef CROC_SANS_DISQUE
         web::telecharger(app.cheminCsv, csv.str(), "text/csv");
-        app.note("Tableau téléchargé : " + app.cheminCsv + lignes);
+        app.note("Tableau " + web::kExporte + app.cheminCsv + lignes);
 #else
         std::ofstream f(app.cheminCsv);
         f << csv.str();
         f.flush();
-        app.note(f ? "Tableau exporté vers " + app.cheminCsv + lignes
-                   : "Export impossible vers " + app.cheminCsv);
+        app.note(f ? "Tableau exporté vers " + cheminAffiche(app.cheminCsv) + lignes
+                   : "Export impossible vers " + cheminAffiche(app.cheminCsv));
 #endif
     }
 
@@ -297,7 +298,7 @@ void saisie(const char* nom, double& valeur, double pas, double mini, double max
     std::snprintf(texte, sizeof texte, "%s", fmtCourt(valeur, dec).c_str());
     ImGui::SetNextItemWidth(90);
     if (ImGui::InputText("##valeur", texte, sizeof texte, ImGuiInputTextFlags_AutoSelectAll)) lireNombre(texte, valeur);
-#ifdef __EMSCRIPTEN__
+#ifdef CROC_SANS_DISQUE
     if (saisieAuDoigt()) web::demander(nom, std::string(nom) + " :", texte, true);
     std::string reponse;
     if (web::reponse(nom, reponse)) lireNombre(reponse, valeur);

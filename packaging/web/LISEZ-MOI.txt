@@ -1,0 +1,21 @@
+CrocElec, version web
+=====================
+
+METTRE EN LIGNE
+Déposer tous les fichiers de cette archive dans un même dossier d'un
+hébergement statique (site de l'établissement, ENT, GitHub Pages...) et ouvrir
+l'adresse de ce dossier. Rien à installer sur le serveur : ni PHP, ni base de
+données. Le site ne charge rien d'ailleurs.
+
+SANS INTERNET
+À une adresse en https, le navigateur garde CrocElec à la première visite : il
+s'ouvre ensuite sans connexion. En http simple, il faut joindre le serveur à
+chaque ouverture ; un serveur du réseau local suffit.
+
+SUR SON PROPRE ORDINATEUR
+Un double-clic sur index.html ne suffit pas : les navigateurs refusent de
+charger ainsi le programme. Avec Python, dans ce dossier :
+    python3 -m http.server 8000 --bind 127.0.0.1
+puis ouvrir http://localhost:8000
+
+Licences : voir licences.txt. Code source : https://github.com/habib256/crocelec

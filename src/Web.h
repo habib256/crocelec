@@ -1,14 +1,28 @@
-// Web.h — ce que le navigateur fait à la place du disque (version web seule).
+// Web.h — ce que le navigateur, ou Android, fait à la place du disque.
 //
 // Une page n'a pas accès aux fichiers : enregistrer devient un téléchargement,
 // ouvrir passe par le sélecteur du navigateur, et le contenu arrive plus tard.
+// Une application Android n'en voit guère plus : mêmes fonctions, même interface
+// au doigt (Web.cpp pour le navigateur, Android.cpp pour l'application).
 #pragma once
 
 #include <string>
 
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#define CROC_SANS_DISQUE
+
 namespace croc::web {
 
-void telecharger(const std::string& nom, const std::string& contenu, const char* typeMime);
+#ifdef __ANDROID__
+inline const std::string kMontageRange = "Montage enregistré : ";
+inline const std::string kExporte = "à enregistrer : ";          // l'élève choisit encore l'endroit
+#else
+inline const std::string kMontageRange = "Montage téléchargé : ";
+inline const std::string kExporte = "téléchargé : ";
+#endif
+
+// Faux si l'appareil n'a pas pu écrire.
+bool telecharger(const std::string& nom, const std::string& contenu, const char* typeMime);
 
 void telechargerOctets(const std::string& nom, const std::string& octets, const char* typeMime);   // image
 
@@ -43,3 +57,4 @@ bool pincement(Pince& p);
 bool gesteEnAttente();     // un geste ou un fichier attend d'être traité
 
 } // namespace croc::web
+#endif

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- CrocElec, © 2026 Arnaud Verhille, GNU GPL version 3. Une pile, une lampe allumée, leurs fils. -->
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="#ece9d8" stroke="#999684" stroke-width="8"/>
+  <g fill="none" stroke="#1d2a3a" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M166 180H92V374H224M288 374H420V180H346"/>
+    <path d="M224 314V434" stroke="#c8281e"/>
+    <path d="M288 344V404" stroke-width="40" stroke-linecap="butt"/>
+    <circle cx="256" cy="180" r="90" fill="#ffd633"/>
+    <path d="M192.400 116.400L319.600 243.600M319.600 116.400L192.400 243.600"/>
+  </g>
+</svg>

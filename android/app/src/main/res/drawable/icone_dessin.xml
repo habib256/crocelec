@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Le dessin de packaging/icones/crocelec.svg sans son cadre : Android découpe le sien. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:scaleX="0.14" android:scaleY="0.14" android:translateX="18.16" android:translateY="17.3">
+        <path android:pathData="M166,180H92V374H224M288,374H420V180H346"
+            android:strokeColor="#1D2A3A" android:strokeWidth="26" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M224,314V434"
+            android:strokeColor="#C8281E" android:strokeWidth="26" android:strokeLineCap="round" />
+        <path android:pathData="M288,344V404"
+            android:strokeColor="#1D2A3A" android:strokeWidth="40" />
+        <path android:pathData="M166,180a90,90 0,1 1,180 0a90,90 0,1 1,-180 0z"
+            android:fillColor="#FFD633" android:strokeColor="#1D2A3A" android:strokeWidth="26" />
+        <path android:pathData="M192.4,116.4L319.6,243.6M319.6,116.4L192.4,243.6"
+            android:strokeColor="#1D2A3A" android:strokeWidth="26" android:strokeLineCap="round" />
+    </group>
+</vector>

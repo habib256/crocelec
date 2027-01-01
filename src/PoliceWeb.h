@@ -2,6 +2,7 @@
 // compressée pour ImGui. FICHIER GÉNÉRÉ : voir web/police/generer.sh.
 // Un navigateur ne donne pas accès aux polices du système : sans elle, la
 // version web écrirait « ohm » au lieu de Ω. Licence : web/police/LICENSE-DejaVu.txt.
+// Sur un ordinateur, elle remplace une police système introuvable.
 #pragma once
 
 static const unsigned int policeWeb_compressed_size = 15587;

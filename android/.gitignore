@@ -1,0 +1,5 @@
+# Android Studio ; les scripts, eux, construisent dans build-android/.
+.gradle/
+.idea/
+.kotlin/
+local.properties

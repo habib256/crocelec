@@ -1,0 +1,69 @@
+# Publie une version : pousser l'étiquette v<version>, la même que dans CMakeLists.txt.
+#   git tag v0.1.0 && git push origin v0.1.0
+# Lancé à la main sur une branche, il répète tout sauf la publication.
+name: Publier une version
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Étiquette et version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: L'étiquette correspond à CMakeLists.txt
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+              packaging/version.sh "$GITHUB_REF_NAME"
+          else
+              packaging/version.sh
+          fi
+
+  versions:
+    name: Versions
+    needs: version
+    uses: ./.github/workflows/construire.yml
+    secrets:
+      CROCELEC_ANDROID_COFFRE_BASE64: ${{ secrets.CROCELEC_ANDROID_COFFRE_BASE64 }}
+      CROCELEC_ANDROID_COFFRE_MDP: ${{ secrets.CROCELEC_ANDROID_COFFRE_MDP }}
+      CROCELEC_ANDROID_CLE: ${{ secrets.CROCELEC_ANDROID_CLE }}
+      CROCELEC_ANDROID_CLE_MDP: ${{ secrets.CROCELEC_ANDROID_CLE_MDP }}
+
+  publier:
+    name: Publication
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: crocelec-*
+          path: dist
+          merge-multiple: true
+      - name: Tous les fichiers sont là ; sommes SHA-256
+        run: packaging/sommes.sh
+      - name: Release GitHub
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+              gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+              gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+                  --title "CrocElec ${GITHUB_REF_NAME#v}" --notes-file packaging/TELECHARGER.md --generate-notes
+          fi

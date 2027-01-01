@@ -1,0 +1,11 @@
+CrocElec @VERSION@ pour macOS (@MACOS_MIN@ ou plus récent, puces Apple et Intel)
+
+Installation : glisser CrocElec sur le dossier Applications.
+
+Premier lancement : le programme n'est pas notarisé par Apple, macOS refuse donc
+de l'ouvrir la première fois.
+  - macOS 15 et suivants : essayer de l'ouvrir, puis Réglages Système >
+    Confidentialité et sécurité > « Ouvrir quand même ».
+  - Avant : clic droit sur CrocElec > Ouvrir > Ouvrir.
+
+Code source : https://github.com/habib256/crocelec

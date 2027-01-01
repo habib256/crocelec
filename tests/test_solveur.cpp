@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -610,8 +611,9 @@ int main()
         std::string erreur;
         ++total;
         Circuit apres;
-        if (!enregistrer(avant, "/tmp/crocelec_test.croc", erreur) ||
-            !ouvrir(apres, "/tmp/crocelec_test.croc", erreur)) {
+        const std::string fichier = (std::filesystem::temp_directory_path() / "crocelec_test.croc").string();
+        if (!enregistrer(avant, fichier, erreur) ||
+            !ouvrir(apres, fichier, erreur)) {
             ++echecs;
             std::printf(" ECHEC enregistrement/ouverture : %s\n", erreur.c_str());
         } else {

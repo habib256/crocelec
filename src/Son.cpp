@@ -1,5 +1,6 @@
-// Son.cpp — sortie audio : Web Audio dans un navigateur, AudioToolbox sur Mac.
-// Ailleurs, CrocElec reste muet.
+// Son.cpp — sortie audio : Web Audio dans un navigateur, AudioToolbox sur Mac,
+// miniaudio ailleurs (WASAPI, PulseAudio, ALSA, AAudio : choisi au lancement).
+// Construit sans miniaudio, CrocElec y reste muet.
 #include "Son.h"
 #include "App.h"
 
@@ -8,6 +9,16 @@
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
+#elif defined(CROCELEC_MINIAUDIO)
+#define MA_NO_ENCODING
+#define MA_NO_DECODING
+#define MA_NO_GENERATION
+#define MA_NO_RESOURCE_MANAGER
+#define MA_NO_NODE_GRAPH
+#define MA_NO_ENGINE
+#define MINIAUDIO_IMPLEMENTATION
+#include <miniaudio.h>
+#include <mutex>
 #elif defined(__APPLE__)
 #include <AudioToolbox/AudioToolbox.h>
 #include <mutex>
@@ -49,15 +60,15 @@ EM_JS(void, js_son, (const float* s, int n, int taux, int repete), {
     if (repete) { w["source"] = source; w["gain"] = gain; }
 });
 void jouer(const std::vector<float>& s, bool repete) { js_son(s.data(), (int)s.size(), kTauxSon, repete); }
+void suspendre(bool) {}
 
-#elif defined(__APPLE__)
+#elif defined(CROCELEC_MINIAUDIO) || defined(__APPLE__)
 
 struct Lecteur {
     std::mutex verrou;
     std::vector<float> boucle, ancienne, bref;     // ancienne : elle s'éteint pendant que la nouvelle monte
     std::size_t p = 0, pAncienne = 0, pBref = 0;
     float fondu = 1.0f;
-    AudioQueueRef file = nullptr;
     bool echec = false;
 
     void remplir(float* s, int n)
@@ -72,6 +83,29 @@ struct Lecteur {
             s[k] = std::clamp(v, -1.0f, 1.0f);
         }
     }
+#if defined(CROCELEC_MINIAUDIO)
+    ma_device sortie;
+    bool ouverte = false;
+
+    static void suite(ma_device* d, void* s, const void*, ma_uint32 n) { ((Lecteur*)d->pUserData)->remplir((float*)s, (int)n); }
+    void demarrer()
+    {
+        if (ouverte || echec) return;
+        ma_device_config c = ma_device_config_init(ma_device_type_playback);
+        c.playback.format = ma_format_f32;
+        c.playback.channels = 1;
+        c.sampleRate = kTauxSon;
+        c.dataCallback = suite;
+        c.pUserData = this;
+        echec = ma_device_init(nullptr, &c, &sortie) != MA_SUCCESS;      // ni carte son ni enceintes : muet
+        if (echec) return;
+        ouverte = true;
+        if (ma_device_start(&sortie) != MA_SUCCESS) { ma_device_uninit(&sortie); ouverte = false; echec = true; }
+    }
+    void suspendre(bool oui) { if (ouverte) { if (oui) ma_device_stop(&sortie); else ma_device_start(&sortie); } }
+#else
+    AudioQueueRef file = nullptr;
+
     static void suite(void* moi, AudioQueueRef q, AudioQueueBufferRef b)
     {
         b->mAudioDataByteSize = b->mAudioDataBytesCapacity;
@@ -96,11 +130,20 @@ struct Lecteur {
         }
         echec = echec || AudioQueueStart(file, nullptr) != noErr;
     }
+    void suspendre(bool oui) { if (file) { if (oui) AudioQueuePause(file); else AudioQueueStart(file, nullptr); } }
+#endif
 };
+
+Lecteur* lecteur()
+{
+    static Lecteur* l = new Lecteur;             // jamais détruit : la file audio s'en sert jusqu'au bout
+    return l;
+}
+void suspendre(bool oui) { lecteur()->suspendre(oui); }
 
 void jouer(const std::vector<float>& s, bool repete)
 {
-    static Lecteur* l = new Lecteur;             // jamais détruit : la file audio s'en sert jusqu'au bout
+    Lecteur* l = lecteur();
     {
         const std::lock_guard<std::mutex> garde(l->verrou);
         if (repete) {
@@ -119,6 +162,7 @@ void jouer(const std::vector<float>& s, bool repete)
 
 #else
 void jouer(const std::vector<float>&, bool) {}
+void suspendre(bool) {}
 #endif
 
 // Des volts à l'amplitude : un haut-parleur sature vers 10 V, et l'oreille aussi.
@@ -136,6 +180,8 @@ double efficace(const std::vector<float>& s)
 }
 
 } // namespace
+
+void suspendreSon(bool oui) { suspendre(oui); }
 
 void sonoriser(App& app, double maintenant)
 {

@@ -78,7 +78,7 @@ std::string versTexte(const Circuit& c)
 
 bool enregistrer(const Circuit& c, const std::string& chemin, std::string& erreur)
 {
-    std::ofstream f(chemin);
+    std::ofstream f(chemin, std::ios::binary);   // pas de CRLF sous Windows : le même fichier partout
     if (!f) { erreur = "impossible d'écrire " + chemin; return false; }
     f << versTexte(c);
     f.flush();

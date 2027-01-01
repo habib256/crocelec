@@ -11,23 +11,21 @@
 #include "Son.h"
 #include "Format.h"
 #include "Serialize.h"
+#include "PoliceWeb.h"
+#include "Fenetre.h"
+#include "Web.h"
 
 #ifdef __EMSCRIPTEN__
-#include "PoliceWeb.h"
-#include "Web.h"
 #include <emscripten.h>
+#endif
+#ifndef CROC_SANS_DISQUE
+#include "Dossiers.h"
 #endif
 
 #include "imgui.h"
 #include "imgui_internal.h"
-#include "backends/imgui_impl_glfw.h"
-#include "backends/imgui_impl_opengl3.h"
 
-#if defined(__APPLE__)
-#define GL_SILENCE_DEPRECATION
-#endif
-#include <GLFW/glfw3.h>
-
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -36,26 +34,17 @@
 #include <sstream>
 #include <string>
 
+namespace fenetre = croc::fenetre;
+using fenetre::fichierDepose;
+
 namespace {
 
-void erreurGlfw(int code, const char* description)
-{
-    std::fprintf(stderr, "GLFW %d : %s\n", code, description);
-}
-
 // Cherche une police système capable de dessiner les accents ET le symbole Ω.
-// À défaut, on garde la police intégrée d'ImGui et l'ohm s'écrit « ohm » :
-// mieux vaut un mot lisible qu'un carré vide au tableau.
+// Un navigateur n'en donne aucune, et chaque Linux les range à sa façon : à
+// défaut, on prend celle que le programme embarque.
 bool chargerPolice(ImGuiIO& io)
 {
-#ifdef __EMSCRIPTEN__
-    // Pas de police système dans un navigateur : on embarque la nôtre.
-    if (!io.Fonts->AddFontFromMemoryCompressedTTF(policeWeb_compressed_data,
-                                                  policeWeb_compressed_size, 17.0f))
-        return false;
-    croc::kOhm = "\xCE\xA9"; // Ω en UTF-8
-    return true;
-#else
+#ifndef __EMSCRIPTEN__
     const char* candidats[] = {
         "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
         "/System/Library/Fonts/Supplemental/Arial.ttf",
@@ -75,8 +64,12 @@ bool chargerPolice(ImGuiIO& io)
             }
         }
     }
-    return false;
 #endif
+    if (!io.Fonts->AddFontFromMemoryCompressedTTF(policeWeb_compressed_data,
+                                                  policeWeb_compressed_size, 17.0f))
+        return false;
+    croc::kOhm = "\xCE\xA9"; // Ω en UTF-8
+    return true;
 }
 
 // Écrit le montage sur le disque, ou le fait télécharger sur le web.
@@ -95,7 +88,7 @@ std::string sansExtension(const std::string& s)
     return finitPar(s, ".croc") ? s.substr(0, s.size() - 5) : finitPar(s, ".ckt") ? s.substr(0, s.size() - 4) : s;
 }
 
-#ifndef __EMSCRIPTEN__
+#ifndef CROC_SANS_DISQUE
 bool lireFichier(const std::string& chemin, std::string& octets)
 {
     std::ifstream f(chemin, std::ios::binary);
@@ -105,20 +98,22 @@ bool lireFichier(const std::string& chemin, std::string& octets)
     octets = t.str();
     return true;
 }
-std::string fichierDepose;       // glissé sur la fenêtre, ou donné au lancement
 #endif
 
 void sauver(croc::App& app, const std::string& chemin)
 {
-#ifdef __EMSCRIPTEN__
-    croc::web::telecharger(chemin, croc::versTexte(app.circuit), "application/octet-stream");
+#ifdef CROC_SANS_DISQUE
+    if (!croc::web::telecharger(chemin, croc::versTexte(app.circuit), "application/octet-stream")) {
+        app.note("Échec de l'enregistrement : " + chemin);
+        return;
+    }
     app.fichierCourant = chemin;
-    app.note("Montage téléchargé : " + chemin);
+    app.note(croc::web::kMontageRange + chemin);
 #else
     std::string erreur;
     if (croc::enregistrer(app.circuit, chemin, erreur)) {
         app.fichierCourant = chemin;
-        app.note("Montage enregistré dans " + chemin);
+        app.note("Montage enregistré dans " + croc::cheminAffiche(chemin));
     } else {
         app.note("Échec de l'enregistrement : " + erreur);
     }
@@ -162,11 +157,13 @@ void construireDisposition(ImGuiID dockspace, bool simple, bool lycee)
 struct Panneau {
     const char* nom;
     void (*dessine)(croc::App&);
-    bool simple;       // existe aussi en mode simple
+    bool simple;       // existe aussi en mode Collège
     bool visible;
-    bool lycee = false;   // seulement en mode Lycée
+    bool lycee = false;   // absent en mode Collège
 
-    bool existe(const croc::Reglages& r) const { return (simple || !r.modeSimple) && (!lycee || r.lycee); }
+    bool demande = false; // réclamé par un montage de la Bibliothèque, en mode Collège
+
+    bool existe(const croc::Reglages& r) const { return r.lycee || (!lycee && (simple || demande)); }
 };
 
 Panneau panneaux[] = {
@@ -174,7 +171,7 @@ Panneau panneaux[] = {
     {"Propriétés",   croc::panneauProprietes,   true,  false},   // un clic sur la valeur suffit
     {"Lois",         croc::panneauLois,         true,  true},
     {"Mesures",      croc::panneauMesures,      true,  true},
-    {"Multimètre",   croc::panneauMultimetre,   false, true},
+    {"Multimètre",   croc::panneauMultimetre,   true,  true},    // calibres et branchements : au programme
     {"Relevés",      croc::panneauReleves,      false, true},
     {"Graphique",    croc::panneauGraphique,    false, true},
     {"Énergie",      croc::panneauEnergie,      false, true},
@@ -189,14 +186,14 @@ void exporterImage(croc::App& app, const std::string& base, bool png)
 {
     const std::string chemin = base + (png ? ".png" : ".svg");
     const std::string contenu = png ? croc::schemaPng(app) : croc::schemaSvg(app);
-#ifdef __EMSCRIPTEN__
+#ifdef CROC_SANS_DISQUE
     croc::web::telechargerOctets(chemin, contenu, png ? "image/png" : "image/svg+xml");
-    app.note("Schéma téléchargé : " + chemin);
+    app.note(std::string("Schéma ") + croc::web::kExporte + chemin);
 #else
     FILE* f = std::fopen(chemin.c_str(), "wb");
     bool ecrit = f && std::fwrite(contenu.data(), 1, contenu.size(), f) == contenu.size();
     if (f) ecrit = std::fclose(f) == 0 && ecrit;
-    app.note(ecrit ? "Schéma exporté dans " + chemin : "Export impossible vers " + chemin);
+    app.note((ecrit ? "Schéma exporté dans " : "Export impossible vers ") + croc::cheminAffiche(chemin));
 #endif
 }
 
@@ -226,7 +223,7 @@ void contenuAide()
     }
 }
 
-// Le mode simple agrandit tout le texte : lisible pour un élève au fond de
+// Le mode Collège agrandit tout le texte : lisible pour un élève au fond de
 // la salle, et cohérent avec les cibles tactiles du cahier des charges.
 void appliquerEchelleDuMode(bool simple)
 {
@@ -273,69 +270,50 @@ void styleCrocElec(ImGuiStyle& style)
 
 int main(int nbArguments, char** arguments)
 {
-    glfwSetErrorCallback(erreurGlfw);
-    if (!glfwInit()) return 1;
-
-#if defined(__EMSCRIPTEN__)
-    // WebGL 1 (OpenGL ES 2) : le plancher des tablettes du collège (§ 8.1).
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
-    glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE); // net sur écran haute densité
-    const char* glsl_version = "#version 100";
-#elif defined(__APPLE__)
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
-    const char* glsl_version = "#version 150";
-#else
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
-    const char* glsl_version = "#version 130";
-#endif
-
-    const float echelle = ImGui_ImplGlfw_GetContentScaleForMonitor(glfwGetPrimaryMonitor());
-    GLFWwindow* fenetre = glfwCreateWindow((int)(1440 * echelle), (int)(900 * echelle),
-                                           "CrocElec — simulateur de circuits électriques", nullptr, nullptr);
-    if (!fenetre) { glfwTerminate(); return 1; }
-    glfwMakeContextCurrent(fenetre);
 #ifndef __EMSCRIPTEN__
-    if (nbArguments > 1) fichierDepose = arguments[1];
-    glfwSetDropCallback(fenetre, [](GLFWwindow*, int n, const char** chemins) { if (n > 0) fichierDepose = chemins[0]; });
+    // « --essai » ouvre la fenêtre, dessine quelques images et s'arrête : la CI
+    // vérifie ainsi que chaque paquet démarre vraiment.
+    bool essai = false;
+    for (int k = 1; k < nbArguments; ++k) {
+        const std::string a = arguments[k];
+        if (a == "--version") { std::printf("CrocElec %s\n", CROCELEC_VERSION); return 0; }
+        if (a == "--help") { std::printf("Usage : crocelec [--version | --help | --essai] [montage.croc | montage.ckt]\n"); return 0; }
+        if (a == "--essai") essai = true;
+        else if (!a.empty() && a[0] != '-') fichierDepose = a;
+    }
 #endif
-    glfwSwapInterval(1);
+#ifndef CROC_SANS_DISQUE
+    croc::choisirDossierDeTravail(fichierDepose);
+#endif
+    if (!fenetre::ouvrir()) return 1;
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     io.ConfigDpiScaleFonts = true;
-#ifdef __EMSCRIPTEN__
+#ifdef CROC_SANS_DISQUE
     io.IniFilename = nullptr;        // pas de disque : disposition d'origine à chaque visite
 #else
-    io.IniFilename = "crocelec-v8.ini";  // la disposition survit à la fermeture
+    static const std::string reglages = essai ? "" : croc::fichierReglages("crocelec-v8.ini");
+    io.IniFilename = essai ? nullptr : reglages.c_str();  // la disposition survit à la fermeture
                                      // (suffixe de version : une disposition enregistrée
                                      //  avant l'ajout d'un panneau le laisserait flotter)
 #endif
 
     styleCrocElec(ImGui::GetStyle());
-    ImGui::GetStyle().ScaleAllSizes(echelle);
-    ImGui::GetStyle().FontScaleDpi = echelle;
+    ImGui::GetStyle().ScaleAllSizes(fenetre::echelle());
+    ImGui::GetStyle().FontScaleDpi = fenetre::echelle();
 
     chargerPolice(io);
 
-    ImGui_ImplGlfw_InitForOpenGL(fenetre, true);
-#ifdef __EMSCRIPTEN__
-    croc::web::preparerAffichage();
-    ImGui_ImplGlfw_InstallEmscriptenCallbacks(fenetre, "#canvas"); // suit la taille de la page
-#endif
-    ImGui_ImplOpenGL3_Init(glsl_version);
+    fenetre::brancherImGui();
 
     croc::App app;
     croc::exemples()[0].construire(app.circuit);
     app.note("Bienvenue. Choisis un montage dans la Bibliothèque, ou glisse des composants depuis la barre.");
     app.recalculer();
-    appliquerEchelleDuMode(app.reglages.modeSimple);
+    appliquerEchelleDuMode(!app.reglages.lycee);
 
     bool dispositionFaite = false;
     bool afficherApropos = false;
@@ -351,10 +329,7 @@ int main(int nbArguments, char** arguments)
     // navigateur c'est lui qui l'appelle, une page n'ayant pas le droit de
     // boucler sans rendre la main.
     std::function<void()> image = [&]() {
-        glfwPollEvents();
-#ifndef __EMSCRIPTEN__
-        if (glfwGetWindowAttrib(fenetre, GLFW_ICONIFIED)) { glfwWaitEventsTimeout(0.1); return; }
-#endif
+        if (!fenetre::evenements()) return;
 
         // On ne redessine que s'il y a une raison (§ 8.1) : à pleine vitesse
         // pendant un geste et juste après, 30 images par seconde quand seul le
@@ -362,12 +337,12 @@ int main(int nbArguments, char** arguments)
         {
             static double actifJusqua = 2.0, derniere = -1.0;
             static int lAvant = 0, hAvant = 0;
-            const double t = glfwGetTime();
+            const double t = fenetre::temps();
             int l = 0, h = 0;
-            glfwGetFramebufferSize(fenetre, &l, &h);
+            fenetre::taille(l, h);
             bool evenement = ImGui::GetCurrentContext()->InputEventsQueue.Size > 0 ||
                              ImGui::GetIO().MouseDown[0] || l != lAvant || h != hAvant;
-#ifdef __EMSCRIPTEN__
+#ifdef CROC_SANS_DISQUE
             evenement = evenement || croc::web::gesteEnAttente();
 #endif
             lAvant = l;
@@ -376,18 +351,12 @@ int main(int nbArguments, char** arguments)
             const bool anime = !app.pause && (app.compteurEnMarche || app.moteurTourne || app.transitoire || app.oscillo.vivant ||
                                               (app.reglages.animerCourant && app.diag.boucleFermee));
             const double attente = (t < actifJusqua ? 0.0 : anime ? 0.030 : 0.5) - (t - derniere);
-            if (attente > 0.0) {
-#ifndef __EMSCRIPTEN__
-                glfwWaitEventsTimeout(attente);
-#endif
-                return;
-            }
+            if (attente > 0.0) { fenetre::attendre(attente); return; }
             derniere = t;
         }
 
-        ImGui_ImplOpenGL3_NewFrame();
-        ImGui_ImplGlfw_NewFrame();
-#ifdef __EMSCRIPTEN__
+        fenetre::commencerImage();
+#ifdef CROC_SANS_DISQUE
         // Un doigt ne survole rien avant d'appuyer. Sans cette précision, il
         // faut deux appuis pour changer d'onglet.
         ImGui::GetIO().AddMouseSourceEvent(croc::web::tactile() ? ImGuiMouseSource_TouchScreen : ImGuiMouseSource_Mouse);
@@ -398,16 +367,16 @@ int main(int nbArguments, char** arguments)
         app.avancerCompteur(ImGui::GetIO().DeltaTime);
         app.tournerMoteurs(ImGui::GetIO().DeltaTime);
         app.avancerTemps(ImGui::GetIO().DeltaTime);
-        croc::sonoriser(app, glfwGetTime());
+        croc::sonoriser(app, fenetre::temps());
 
         const ImGuiID dockspace = ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
         if (!dispositionFaite) {
             if (!ImGui::DockBuilderGetNode(dockspace) ||
                 ImGui::DockBuilderGetNode(dockspace)->IsEmpty())
-                construireDisposition(dockspace, app.reglages.modeSimple, app.reglages.lycee);
+                construireDisposition(dockspace, !app.reglages.lycee, app.reglages.lycee);
             dispositionFaite = true;
         }
-#ifdef __EMSCRIPTEN__
+#ifdef CROC_SANS_DISQUE
         // La tablette a tourné : les panneaux se rangent autrement.
         // Android passe par des tailles intermédiaires : on attend la dernière.
         static bool debout = enHauteur();
@@ -420,27 +389,34 @@ int main(int nbArguments, char** arguments)
         tailleVue = taille;
         if (debout != enHauteur() && stable >= 8) {
             debout = enHauteur();
-            construireDisposition(dockspace, app.reglages.modeSimple, app.reglages.lycee);
+            construireDisposition(dockspace, !app.reglages.lycee, app.reglages.lycee);
             stable = 0;
             cadrer = true;
         }
         if (cadrer && stable >= 3) { cadrer = false; app.ajusterVue = true; }
 #endif
 
-        // Un montage de TP a besoin d'un panneau du mode complet : on l'ouvre.
+        // Le mode a changé : par le menu Options, ou parce qu'un montage de lycée
+        // vient de s'ouvrir en mode Collège (App::montageOuvert).
+        {
+            static bool lyceeApplique = app.reglages.lycee;
+            if (lyceeApplique != app.reglages.lycee) {
+                lyceeApplique = app.reglages.lycee;
+                for (Panneau& p : panneaux) p.demande = false;
+                appliquerEchelleDuMode(!lyceeApplique);
+                construireDisposition(dockspace, !lyceeApplique, lyceeApplique);
+                app.ajusterVue = true;
+            }
+        }
+
+        // Un montage de TP a besoin d'un panneau que le mode Collège range : on
+        // l'ouvre, sans quitter le mode.
         // Le focus attend que les panneaux soient en place.
         if (!app.panneauDemande.empty()) {
             static int attente = 0;
             for (Panneau& p : panneaux)
                 if (app.panneauDemande == p.nom || (app.panneauDemande == "Graphique" && p.dessine == croc::panneauReleves))
-                    p.visible = true;
-            if (app.reglages.modeSimple && std::none_of(std::begin(panneaux), std::end(panneaux), [&](const Panneau& p) {
-                    return (p.lycee || p.simple) && app.panneauDemande == p.nom; })) {
-                app.reglages.modeSimple = false;
-                appliquerEchelleDuMode(false);
-                construireDisposition(dockspace, false, app.reglages.lycee);
-                app.ajusterVue = true;
-            }
+                    p.visible = p.demande = true;
             // À gauche les relevés ou la consigne, à droite le panneau demandé :
             // un seul onglet peut passer devant à chaque image.
             if (++attente == 4) ImGui::SetWindowFocus(app.panneauDemande == "Graphique" ? "Relevés" : "Bibliothèque");
@@ -468,9 +444,9 @@ int main(int nbArguments, char** arguments)
                 if (ImGui::MenuItem("Enregistrer sous...")) demandeEnregistrer = true;
                 ImGui::Separator();
                 if (ImGui::MenuItem("Exporter une image...", nullptr, false, !app.circuit.elems.empty())) demandeExport = true;
-#ifndef __EMSCRIPTEN__
+#ifndef CROC_SANS_DISQUE
                 ImGui::Separator();
-                if (ImGui::MenuItem("Quitter")) glfwSetWindowShouldClose(fenetre, 1);
+                if (ImGui::MenuItem("Quitter")) fenetre::demanderFermeture();
 #endif
                 ImGui::EndMenu();
             }
@@ -488,7 +464,7 @@ int main(int nbArguments, char** arguments)
             }
             if (ImGui::BeginMenu("Affichage")) {
                 ImGui::MenuItem("Sens du courant", nullptr, &r.animerCourant);
-                if (!r.modeSimple)
+                if (r.lycee)
                     ImGui::MenuItem("Déplacement des électrons", nullptr, &r.sensElectrons, r.animerCourant);
                 ImGui::MenuItem("Bulles d'information", nullptr, &r.bulles);
                 ImGui::MenuItem("U et I sur les composants", nullptr, &r.afficherValeurs);
@@ -506,8 +482,8 @@ int main(int nbArguments, char** arguments)
                 if (ImGui::MenuItem("Voltmètre")) app.prendre(croc::Kind::Voltmetre, true);
                 if (ImGui::MenuItem("Ampèremètre")) app.prendre(croc::Kind::Amperemetre, false);
                 if (r.lycee) ImGui::MenuItem("Oscilloscope de paillasse", nullptr, &app.oscilloOuvert);
-                if (!r.modeSimple) {
-                    if (ImGui::MenuItem("Multimètre")) app.prendre(croc::Kind::Multimetre, true);
+                if (ImGui::MenuItem("Multimètre")) app.prendre(croc::Kind::Multimetre, true);
+                if (r.lycee) {
                     ImGui::Separator();
                     if (ImGui::MenuItem("Relever les mesures", "Ctrl+R", false, app.indiceSuivi() >= 0)) app.relever();
                     if (ImGui::MenuItem("Effacer les relevés", nullptr, false, !app.releves.empty())) app.releves.clear();
@@ -518,18 +494,6 @@ int main(int nbArguments, char** arguments)
                 ImGui::MenuItem("Pause", nullptr, &app.pause);
                 ImGui::MenuItem("Conseils à l'élève", nullptr, &r.conseils);
                 ImGui::Separator();
-                if (ImGui::MenuItem("Mode simple (élève)", nullptr, r.modeSimple) && !r.modeSimple) {
-                    r.modeSimple = true;
-                    if (app.enMain == croc::Kind::Multimetre) app.lacher();
-                    appliquerEchelleDuMode(true);
-                    construireDisposition(dockspace, true, r.lycee);
-                }
-                if (ImGui::MenuItem("Mode complet (professeur)", nullptr, !r.modeSimple) && r.modeSimple) {
-                    r.modeSimple = false;
-                    appliquerEchelleDuMode(false);
-                    construireDisposition(dockspace, false, app.reglages.lycee);
-                }
-                ImGui::Separator();
                 if (ImGui::BeginMenu("Niveau de la classe")) {
                     const struct { const char* libelle; int niveau; } niveaux[] = {
                         {"6e", 6}, {"5e", 5}, {"4e", 4}, {"3e", 3}, {"Lycée", 2}, {"Tous les composants", 0}};
@@ -537,13 +501,13 @@ int main(int nbArguments, char** arguments)
                         if ((n.niveau != 2 || r.lycee) && ImGui::MenuItem(n.libelle, nullptr, r.niveau == n.niveau)) r.niveau = n.niveau;
                     ImGui::EndMenu();
                 }
-                if (ImGui::MenuItem("Mode Lycée (électronique, GBF, condensateur)", nullptr, r.lycee)) {
+                // Éteint au démarrage : tout est proposé. Coché, il ne reste que le
+                // programme du collège, dans une interface allégée et agrandie.
+                if (ImGui::MenuItem("Mode Collège (simplifié)", nullptr, !r.lycee)) {
                     r.lycee = !r.lycee;
-                    r.niveau = r.lycee ? 2 : 0;
+                    r.niveau = 0;
                     app.lacher();
-                    construireDisposition(dockspace, r.modeSimple, r.lycee);
-                    app.ajusterVue = true;
-                    if (r.lycee) app.note("Mode Lycée : ses montages sont dans la Bibliothèque, avec les panneaux Courbe, Oscilloscope et Tracé.");
+                    if (!r.lycee) app.note("Mode Collège : les composants, les montages et les panneaux du collège, en plus gros.");
                 }
                 ImGui::EndMenu();
             }
@@ -556,7 +520,7 @@ int main(int nbArguments, char** arguments)
                     for (Panneau& p : panneaux) p.visible = false;
                 if (ImGui::MenuItem("Disposition d'origine")) {
                     for (Panneau& p : panneaux) p.visible = p.dessine != croc::panneauProprietes;
-                    construireDisposition(dockspace, r.modeSimple, r.lycee);
+                    construireDisposition(dockspace, !r.lycee, r.lycee);
                 }
                 ImGui::EndMenu();
             }
@@ -580,22 +544,22 @@ int main(int nbArguments, char** arguments)
         // « CrocElec - [montage.croc] », comme la barre de titre de l'original.
         static std::string titre;
         const std::string voulu = "CrocElec - [" + (app.fichierCourant.empty() ? "Montage1" : app.fichierCourant) + "]";
-        if (voulu != titre) { titre = voulu; glfwSetWindowTitle(fenetre, titre.c_str()); }
+        if (voulu != titre) { titre = voulu; fenetre::titre(titre); }
 
         {
             const ImGuiIO& clavier = ImGui::GetIO();
             if (ImGui::IsKeyPressed(ImGuiKey_F1)) afficherAide = true;
             if (clavier.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O)) demandeOuvrir = true;
-            if (clavier.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_R) && !app.reglages.modeSimple) app.relever();
+            if (clavier.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_R) && app.reglages.lycee) app.relever();
             if (clavier.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) {
                 if (app.fichierCourant.empty() || finitPar(app.fichierCourant, ".ckt")) demandeEnregistrer = true;
                 else sauver(app, app.fichierCourant);
             }
         }
 
-#ifdef __EMSCRIPTEN__
+#ifdef CROC_SANS_DISQUE
         if (demandeOuvrir) { croc::web::demanderFichier(); demandeOuvrir = false; }
-        // La saisie du navigateur : la seule qui ouvre le clavier d'une tablette.
+        // La saisie du navigateur, ou d'Android : la seule qui ouvre le clavier d'une tablette.
         if (demandeEnregistrer) {
             demandeEnregistrer = false;
             croc::web::demander("enregistrer", "Nom du fichier :",
@@ -617,8 +581,8 @@ int main(int nbArguments, char** arguments)
                 app.pinceDecalage = ImVec2(p.dx, p.dy);
             }
         }
-        // Copie de secours dans le navigateur, si la page est rechargée ou
-        // fermée par mégarde. La tablette passant d'un élève à l'autre, on
+        // Copie de secours dans l'appareil, si la page ou l'application est
+        // rechargée ou fermée par mégarde. La tablette passant d'un élève à l'autre, on
         // propose la reprise au lieu de l'imposer.
         {
             static std::string secours = croc::web::lireSecours();
@@ -681,7 +645,7 @@ int main(int nbArguments, char** arguments)
             ImGui::SetNextItemWidth(420);
             ImGui::InputText("##chemin", chemin, sizeof chemin);
             if (ImGui::Button("Ouvrir")) {
-#ifndef __EMSCRIPTEN__
+#ifndef CROC_SANS_DISQUE
                 fichierDepose = chemin;
 #endif
                 ImGui::CloseCurrentPopup();
@@ -713,7 +677,7 @@ int main(int nbArguments, char** arguments)
                 const std::string nom = sansExtension(app.fichierCourant);
                 std::snprintf(base, sizeof base, "%s", nom.c_str());
             }
-#ifndef __EMSCRIPTEN__
+#ifndef CROC_SANS_DISQUE
             ImGui::TextUnformatted("Nom du fichier, sans extension :");
             ImGui::SetNextItemWidth(420);
             ImGui::InputText("##base", base, sizeof base);
@@ -748,26 +712,20 @@ int main(int nbArguments, char** arguments)
         }
         if (ImGui::BeginPopupModal("À propos de CrocElec", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted("CrocElec — simulateur de circuits électriques pour le collège");
-            ImGui::TextDisabled("Physique-Chimie · cycle 4 · symboles normalisés, unités françaises");
+            ImGui::TextDisabled("Version %s · Physique-Chimie · cycle 4 · symboles normalisés, unités françaises", CROCELEC_VERSION);
             ImGui::Separator();
             ImGui::TextUnformatted("© 2026 Arnaud Verhille");
             ImGui::TextUnformatted("Logiciel libre sous licence GNU GPL version 3, fourni sans aucune garantie :");
             ImGui::TextUnformatted("tu peux l'utiliser, le partager et le modifier selon cette licence.");
             ImGui::TextUnformatted("Code source : https://github.com/habib256/crocelec");
             ImGui::Separator();
-            ImGui::TextDisabled("Avec Dear ImGui (licence MIT), GLFW (zlib) et, sur le web, la police DejaVu.");
+            ImGui::TextDisabled("Avec Dear ImGui (licence MIT), %s, miniaudio (domaine public) et la police DejaVu.", fenetre::kBibliotheque);
             if (ImGui::Button("Fermer")) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
 
         ImGui::Render();
-        int largeur = 0, hauteur = 0;
-        glfwGetFramebufferSize(fenetre, &largeur, &hauteur);
-        glViewport(0, 0, largeur, hauteur);
-        glClearColor(0.93f, 0.93f, 0.92f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-        glfwSwapBuffers(fenetre);
+        fenetre::presenter();
     };
 
 #ifdef __EMSCRIPTEN__
@@ -775,13 +733,14 @@ int main(int nbArguments, char** arguments)
     emscripten_set_main_loop_arg([](void* f) { (*static_cast<std::function<void()>*>(f))(); },
                                  &image, 0, true);
 #else
-    while (!glfwWindowShouldClose(fenetre)) image();
+    const double debut = fenetre::temps();
+    while (!fenetre::fermee() && !(essai && ImGui::GetFrameCount() >= 20)) {
+        image();
+        if (essai && fenetre::temps() - debut > 60.0) { std::fprintf(stderr, "Essai : rien ne se dessine.\n"); return 1; }
+    }
+    if (essai) std::printf("CrocElec %s : essai réussi, %s\n", CROCELEC_VERSION, fenetre::pilote().c_str());
 #endif
 
-    ImGui_ImplOpenGL3_Shutdown();
-    ImGui_ImplGlfw_Shutdown();
-    ImGui::DestroyContext();
-    glfwDestroyWindow(fenetre);
-    glfwTerminate();
+    fenetre::fermer();
     return 0;
 }

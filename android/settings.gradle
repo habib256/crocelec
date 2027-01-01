@@ -1,0 +1,18 @@
+// CrocElec pour Android : une seule activité, aucune bibliothèque Java extérieure.
+// À lancer par packaging/android/construire.sh, ou à ouvrir dans Android Studio.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'CrocElec'
+include ':app'

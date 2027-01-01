@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>                  <string>CrocElec</string>
+    <key>CFBundleDisplayName</key>           <string>CrocElec</string>
+    <key>CFBundleExecutable</key>            <string>crocelec</string>
+    <key>CFBundleIdentifier</key>            <string>io.github.habib256.crocelec</string>
+    <key>CFBundleIconFile</key>              <string>crocelec</string>
+    <key>CFBundlePackageType</key>           <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key> <string>6.0</string>
+    <key>CFBundleShortVersionString</key>    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>               <string>@VERSION@</string>
+    <key>CFBundleDevelopmentRegion</key>     <string>fr</string>
+    <key>LSApplicationCategoryType</key>     <string>public.app-category.education</string>
+    <key>LSMinimumSystemVersion</key>        <string>@MACOS_MIN@</string>
+    <key>NSHighResolutionCapable</key>       <true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key> <true/>
+    <key>NSHumanReadableCopyright</key>      <string>© 2026 Arnaud Verhille — GNU GPL version 3</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>CrocElec range vos montages et vos relevés dans Documents.</string>
+
+    <!-- L'ouverture par le Finder est reçue par src/OuvertureMac.mm. -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>   <string>Montage CrocElec</string>
+            <key>CFBundleTypeRole</key>   <string>Editor</string>
+            <key>LSHandlerRank</key>      <string>Owner</string>
+            <key>LSItemContentTypes</key> <array><string>io.github.habib256.crocelec.croc</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>   <string>Montage Crocodile Clips 3</string>
+            <key>CFBundleTypeRole</key>   <string>Viewer</string>
+            <key>LSHandlerRank</key>      <string>Alternate</string>
+            <key>LSItemContentTypes</key> <array><string>io.github.habib256.crocelec.ckt</string></array>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>  <string>io.github.habib256.crocelec.croc</string>
+            <key>UTTypeDescription</key> <string>Montage CrocElec</string>
+            <key>UTTypeConformsTo</key>  <array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key> <array><string>croc</string></array></dict>
+        </dict>
+    </array>
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>  <string>io.github.habib256.crocelec.ckt</string>
+            <key>UTTypeDescription</key> <string>Montage Crocodile Clips 3</string>
+            <key>UTTypeConformsTo</key>  <array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key> <array><string>ckt</string></array></dict>
+        </dict>
+    </array>
+</dict>
+</plist>

@@ -28,12 +28,6 @@ enum class Outil {
 };
 
 struct Reglages {
-    // Mode simple (élève) : gros boutons, gros texte, panneaux essentiels
-    // (Bibliothèque, Lois, Mesures). Le mode complet (professeur) ajoute
-    // Multimètre, Relevés, Graphique, Énergie et Journal.
-    // C'est la disposition « Élève » du § 7 du cahier des charges.
-    bool modeSimple = true;
-
     bool afficherValeurs = false;  // U et I mesurés, accrochés aux dipôles
     bool bulles          = true;   // bulle verte U / I sous le pointeur
     bool afficherGrille  = false;
@@ -45,7 +39,13 @@ struct Reglages {
     bool vuePaillasse    = false;  // réservé au lot V1 (bascule schéma/paillasse)
     int  niveau          = 0;      // filtre de la barre de composants : 6, 5, 4, 3, 2 (lycée), ou 0 pour tout
     bool son             = true;   // haut-parleurs et buzzers
-    bool lycee           = false;  // condensateur, bobine, GBF et panneau Courbe, masqués au collège
+    // Tout le logiciel : électronique, mécanique, GBF, oscilloscope, panneaux Courbe
+    // et Tracé. C'est l'état de départ. Le mode Collège (menu Options) le met à
+    // false : il ne reste que le programme du collège, dans une interface allégée
+    // (gros boutons, gros texte, panneaux Bibliothèque, Lois, Mesures et
+    // Multimètre ; ni relevés, ni graphique, ni journal). C'est la disposition
+    // « Élève » du § 7 du cahier des charges.
+    bool lycee           = true;
 };
 
 // Une ligne du tableau de relevés : ce que l'élève recopierait sur son cahier
@@ -107,7 +107,7 @@ struct App {
 
     std::vector<Releve> releves;
     std::string dipoleSuivi;        // dernier récepteur choisi : c'est lui qu'on relève
-    std::string panneauDemande;     // panneau du mode complet à ouvrir (montages du TP)
+    std::string panneauDemande;     // panneau à ouvrir, même en mode Collège (montages du TP)
     std::string cheminCsv = "releves.csv";
 
     // Énergie (3e ch.7) : calcul E = P × t sur l'appareil choisi, et compteur
